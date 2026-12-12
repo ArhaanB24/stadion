@@ -10,11 +10,10 @@ Use Node.js 22.13 or later and npm.
 
 ```sh
 npm ci
-cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The default configuration works without API keys. Browser geolocation requires localhost or HTTPS. For phone testing over a LAN, use an HTTPS development origin to exercise location permissions.
+Open [localhost:3000](http://localhost:3000). The default configuration works without API keys. To override a provider, create a local `.env.local` file using the configuration table below. Browser geolocation requires localhost or HTTPS. For phone testing over a LAN, use an HTTPS development origin to exercise location permissions.
 
 ```sh
 npm run check
