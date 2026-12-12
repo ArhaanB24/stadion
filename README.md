@@ -65,3 +65,7 @@ The app stores the draft, saved routes, and preferred unit in this browser’s l
 ## Verification
 
 TypeScript checks and the production build pass. Browser checks covered desktop and phone layouts, denied geolocation, location centering and accuracy circles, waypoint dragging, clear and undo, manual drawing, live walking routes, failed-segment retry and manual fallback, loop closure, lap totals, unit switching, undo, point removal, pan-only mode, draft persistence, reopening saved geometry after refresh, library rename/duplicate/delete, and live place search.
+
+## Route playback
+
+Select **Play route** on a completed route to follow its stored geometry. The pointer traverses each circuit in order, displays the current lap, then follows the exit leg once. Pause, scrub the progress bar, or replay from the start. Shared links open a map preview with the circuit length, repetition count, onward distance and playback controls. Opening a copy in the planner is optional.

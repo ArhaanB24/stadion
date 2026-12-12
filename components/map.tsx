@@ -16,6 +16,7 @@ import {
   X,
   MapPin,
 } from "lucide-react";
+import Playback from "./playback";
 import { StreetMap } from "./basemap";
 import type { Point, Route } from "../lib/route";
 import "leaflet/dist/leaflet.css";
@@ -24,13 +25,15 @@ import { loopSize } from "../lib/route";
 type Props = {
   route: Route;
   fit: number;
-  onAdd: (p: Point) => void;
-  onMove: (i: number, p: Point) => void;
-  onUndo: () => void;
-  canUndo: boolean;
-  onExit: (i: number) => void;
-  onRemove: (i: number) => void;
-  notice: (s: string) => void;
+  preview?: boolean;
+  unit: "km" | "mi";
+  onAdd?: (p: Point) => void;
+  onMove?: (i: number, p: Point) => void;
+  onUndo?: () => void;
+  canUndo?: boolean;
+  onExit?: (i: number) => void;
+  onRemove?: (i: number) => void;
+  notice?: (s: string) => void;
 };
 type Result = { name: string; point: Point };
 const landmarks: [Point, string, string][] = [
@@ -79,7 +82,7 @@ export default function RouteMap(props: Props) {
           Math.min(110, size.x * 0.14),
           Math.min(100, size.y * 0.2),
         ],
-        maxZoom: 17,
+        maxZoom: props.preview ? 20 : 18,
       });
     } else if (pts[0]) m.setView(pts[0], 16);
   }
@@ -123,7 +126,8 @@ export default function RouteMap(props: Props) {
     label();
     m.on("zoomend", label);
     m.on("click", (e: L.LeafletMouseEvent) => {
-      if (!panRef.current) latest.current.onAdd([e.latlng.lat, e.latlng.lng]);
+      if (!latest.current.preview && !panRef.current)
+        latest.current.onAdd?.([e.latlng.lat, e.latlng.lng]);
     });
     const observer = new ResizeObserver(() => m.invalidateSize());
     observer.observe(host.current);
@@ -142,7 +146,8 @@ export default function RouteMap(props: Props) {
     if (!m || !ready) return;
     const group = L.layerGroup().addTo(m),
       r = props.route;
-    for (const s of r.segments) {
+    for (const [index, s] of r.segments.entries()) {
+      const sharedExit = props.preview && r.closed && index >= loopSize(r);
       const pending = s.status !== "ready";
       L.polyline(s.line, {
         color: "#432e28",
@@ -151,10 +156,10 @@ export default function RouteMap(props: Props) {
         interactive: false,
       }).addTo(group);
       L.polyline(s.line, {
-        color: pending ? "#f5d2a0" : "#df896c",
+        color: pending ? "#f5d2a0" : sharedExit ? "#a5d4d7" : "#df896c",
         weight: 4.5,
         opacity: 1,
-        dashArray: pending ? "5 8" : undefined,
+        dashArray: pending ? "5 8" : sharedExit ? "8 4" : undefined,
         interactive: false,
       }).addTo(group);
     }
@@ -172,7 +177,9 @@ export default function RouteMap(props: Props) {
           ? "Finish"
           : "";
       const marker = L.marker(p, {
-        draggable: true,
+        draggable: !props.preview,
+        interactive: !props.preview,
+        keyboard: !props.preview,
         title: "Waypoint " + (i + 1) + (tag ? " · " + tag : ""),
         alt: "Waypoint " + (i + 1),
         autoPan: true,
@@ -192,9 +199,10 @@ export default function RouteMap(props: Props) {
               : ""),
         }),
       }).addTo(group);
+      if (props.preview) return;
       marker.on("dragend", () => {
         const v = marker.getLatLng();
-        latest.current.onMove(i, [v.lat, v.lng]);
+        latest.current.onMove?.(i, [v.lat, v.lng]);
       });
       const box = document.createElement("div");
       box.className = "point-popup";
@@ -202,12 +210,12 @@ export default function RouteMap(props: Props) {
       label.textContent = "Waypoint " + (i + 1);
       const btn = document.createElement("button");
       btn.textContent = "Remove point";
-      btn.onclick = () => latest.current.onRemove(i);
+      btn.onclick = () => latest.current.onRemove?.(i);
       const revisit = document.createElement("button");
       revisit.textContent = "Visit again";
       revisit.onclick = () => {
         marker.closePopup();
-        latest.current.onAdd(p);
+        latest.current.onAdd?.(p);
       };
       box.append(label);
       const finish = r.points[r.points.length - 1];
@@ -221,7 +229,7 @@ export default function RouteMap(props: Props) {
         exit.className = "exit-finish";
         exit.onclick = () => {
           marker.closePopup();
-          latest.current.onExit(i);
+          latest.current.onExit?.(i);
         };
         const description = document.createElement("small");
         description.textContent =
@@ -237,7 +245,9 @@ export default function RouteMap(props: Props) {
   }, [props.route.points, props.route.segments, props.route.closed, ready]);
   function locate() {
     if (!navigator.geolocation) {
-      props.notice("Location unavailable. Search for a place or pan the map.");
+      props.notice?.(
+        "Location unavailable. Search for a place or pan the map.",
+      );
       return;
     }
     setGeo(true);
@@ -265,11 +275,11 @@ export default function RouteMap(props: Props) {
           fillOpacity: 1,
         }).addTo(group);
         m.setView(p, 16);
-        props.notice("Map centered on your location.");
+        props.notice?.("Map centered on your location.");
       },
       (e) => {
         setGeo(false);
-        props.notice(
+        props.notice?.(
           e.code === 1
             ? "Location access denied. Search or pan to plan your route."
             : e.code === 3
@@ -317,102 +327,118 @@ export default function RouteMap(props: Props) {
       aria-label="Interactive route map"
     >
       <div ref={host} className="map-canvas" />
-      <div className="map-top">
-        <div className="search-wrap">
-          <form onSubmit={search} className="search-form">
-            <button aria-label="Search places">
-              {searching ? <LoaderCircle className="spin" /> : <Search />}
-            </button>
-            <input
-              aria-label="Search places or addresses"
-              placeholder="Search places or addresses"
-              value={query}
-              maxLength={160}
-              onChange={(e) => {
-                searchId.current++;
-                setQuery(e.target.value);
-                setResults(null);
-                setSearching(false);
-                setSearchErr("");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setResults(null);
-                  setSearchErr("");
-                }
-              }}
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => {
+      {!props.preview && (
+        <div className="map-top">
+          <div className="search-wrap">
+            <form onSubmit={search} className="search-form">
+              <button aria-label="Search places">
+                {searching ? <LoaderCircle className="spin" /> : <Search />}
+              </button>
+              <input
+                aria-label="Search places or addresses"
+                placeholder="Search places or addresses"
+                value={query}
+                maxLength={160}
+                onChange={(e) => {
                   searchId.current++;
-                  setQuery("");
+                  setQuery(e.target.value);
                   setResults(null);
                   setSearching(false);
                   setSearchErr("");
                 }}
-              >
-                <X />
-              </button>
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setResults(null);
+                    setSearchErr("");
+                  }
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    searchId.current++;
+                    setQuery("");
+                    setResults(null);
+                    setSearching(false);
+                    setSearchErr("");
+                  }}
+                >
+                  <X />
+                </button>
+              )}
+            </form>
+            {(results || searchErr) && (
+              <div className="search-results">
+                {searchErr ||
+                  (!results?.length
+                    ? "No places found."
+                    : results.map((r, i) => (
+                        <button
+                          key={i}
+                          onClick={() => {
+                            map.current?.setView(r.point, 16);
+                            setQuery(r.name);
+                            setResults(null);
+                          }}
+                        >
+                          <MapPin size={15} />
+                          {r.name}
+                        </button>
+                      )))}
+              </div>
             )}
-          </form>
-          {(results || searchErr) && (
-            <div className="search-results">
-              {searchErr ||
-                (!results?.length
-                  ? "No places found."
-                  : results.map((r, i) => (
-                      <button
-                        key={i}
-                        onClick={() => {
-                          map.current?.setView(r.point, 16);
-                          setQuery(r.name);
-                          setResults(null);
-                        }}
-                      >
-                        <MapPin size={15} />
-                        {r.name}
-                      </button>
-                    )))}
-            </div>
-          )}
+          </div>
+          <div className="map-edit-actions">
+            <button
+              className="location"
+              onClick={locate}
+              disabled={geo}
+              aria-label="Use my location"
+            >
+              {geo ? <LoaderCircle className="spin" /> : <LocateFixed />}
+              <span>{geo ? "Locating…" : "Use my location"}</span>
+            </button>
+            <button
+              className="map-undo"
+              aria-label="Undo last edit"
+              disabled={!props.canUndo}
+              onClick={props.onUndo}
+            >
+              <Undo2 />
+              Undo
+            </button>
+          </div>
         </div>
-        <div className="map-edit-actions">
-          <button
-            className="location"
-            onClick={locate}
-            disabled={geo}
-            aria-label="Use my location"
-          >
-            {geo ? <LoaderCircle className="spin" /> : <LocateFixed />}
-            <span>{geo ? "Locating…" : "Use my location"}</span>
-          </button>
-          <button
-            className="map-undo"
-            aria-label="Undo last edit"
-            disabled={!props.canUndo}
-            onClick={props.onUndo}
-          >
-            <Undo2 />
-            Undo
-          </button>
-        </div>
-      </div>
+      )}
       <div className="map-bottom">
-        <div className="map-hint">
-          <MousePointer2 size={15} />
-          <span>
-            {pan
-              ? "Pan mode · Drag to explore"
-              : props.route.closed
-                ? "Tap to continue after your laps"
-                : props.route.points.length === 0
-                  ? "Tap the map to place your start"
-                  : "Tap the map to add a waypoint"}
-          </span>
-        </div>
+        {ready &&
+        map.current &&
+        props.route.distance > 0 &&
+        props.route.segments.every((s) => s.status === "ready") ? (
+          <Playback
+            map={map.current}
+            route={props.route}
+            unit={props.unit}
+            fit={fit}
+          />
+        ) : (
+          !props.preview && (
+            <div className="map-hint">
+              <MousePointer2 size={15} />
+              <span>
+                {pan
+                  ? "Pan mode · Drag to explore"
+                  : props.route.closed
+                    ? "Tap to continue after your laps"
+                    : props.route.points.length === 0
+                      ? "Tap the map to place your start"
+                      : "Tap the map to add a waypoint"}
+              </span>
+            </div>
+          )
+        )}
         <div className="map-controls">
           <div className="north">
             <b>N</b>
@@ -437,14 +463,16 @@ export default function RouteMap(props: Props) {
           <button aria-label="Fit route on map" title="Fit route" onClick={fit}>
             <Maximize />
           </button>
-          <button
-            aria-label={pan ? "Switch to drawing" : "Switch to pan mode"}
-            aria-pressed={pan}
-            title={pan ? "Switch to drawing" : "Pan without adding points"}
-            onClick={togglePan}
-          >
-            {pan ? <Pencil /> : <Hand />}
-          </button>
+          {!props.preview && (
+            <button
+              aria-label={pan ? "Switch to drawing" : "Switch to pan mode"}
+              aria-pressed={pan}
+              title={pan ? "Switch to drawing" : "Pan without adding points"}
+              onClick={togglePan}
+            >
+              {pan ? <Pencil /> : <Hand />}
+            </button>
+          )}
         </div>
       </div>
       {tileError && (

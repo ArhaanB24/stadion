@@ -745,6 +745,7 @@ export default function Page() {
             </div>
           </aside>
           <MapView
+            unit={unit}
             route={r}
             fit={fit}
             onAdd={add}
@@ -832,86 +833,128 @@ export default function Page() {
         />
       )}
       <dialog
+        className={modal?.type === "receive" ? "shared-preview" : undefined}
         aria-labelledby="route-dialog-heading"
         ref={dialog}
         onCancel={dismiss}
       >
-        {modal && (
-          <form onSubmit={submit}>
-            <div className="modal-icon">
-              {modal.type === "save" ? (
-                <Bookmark />
-              ) : modal.type === "rename" ? (
-                <Pencil />
-              ) : (
-                <RouteIcon />
+        {modal?.type === "receive" && modal.route ? (
+          <>
+            <header className="shared-heading">
+              <div>
+                <span className="eyebrow">SHARED ROUTE</span>
+                <h2 id="route-dialog-heading">{modal.route.name}</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close preview"
+                onClick={dismiss}
+              >
+                <X />
+              </button>
+            </header>
+            <div className="shared-summary">
+              <b>
+                {display(modal.route.distance, unit)} {unit}
+              </b>
+              {modal.route.closed && (
+                <span>
+                  <Repeat2 size={15} />
+                  {modal.route.laps} ×{" "}
+                  {display(distances(modal.route).lap, unit)} {unit}
+                </span>
               )}
+              {modal.route.closed &&
+                loopSize(modal.route) < modal.route.points.length && (
+                  <span className="exit-key">
+                    Exit · {display(distances(modal.route).onward, unit)} {unit}
+                  </span>
+                )}
             </div>
-            <h2 id="route-dialog-heading">
-              {
+            <MapView route={modal.route} preview fit={1} unit={unit} />
+            <form onSubmit={submit}>
+              <div className="dialog-actions">
+                {dirty && (
+                  <small>Opening a copy replaces your unsaved draft.</small>
+                )}
+                <button type="button" onClick={dismiss}>
+                  Cancel
+                </button>
+                <button className="primary">
+                  {dirty ? "Replace draft" : "Open route"}
+                </button>
+              </div>
+            </form>
+          </>
+        ) : (
+          modal &&
+          modal.type !== "receive" && (
+            <form onSubmit={submit}>
+              <div className="modal-icon">
+                {modal.type === "save" ? (
+                  <Bookmark />
+                ) : modal.type === "rename" ? (
+                  <Pencil />
+                ) : (
+                  <RouteIcon />
+                )}
+              </div>
+              <h2 id="route-dialog-heading">
                 {
-                  receive: "Open shared route?",
-                  save: "Save route",
-                  rename: "Rename route",
-                  delete: "Delete route?",
-                  discard: "Discard unsaved edits?",
-                  clear: "Clear this route?",
-                }[modal.type]
-              }
-            </h2>
-            {modal.type === "save" || modal.type === "rename" ? (
-              <label>
-                Route name
-                <input
-                  autoFocus
-                  required
-                  maxLength={80}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-            ) : (
-              <p>
-                {modal.type === "receive" && modal.route
-                  ? modal.route.name +
-                    " · " +
-                    display(modal.route.distance, unit) +
-                    " " +
-                    unit +
-                    (dirty
-                      ? ". Opening this copy will replace your unsaved draft."
-                      : ". Open a copy in your planner.")
-                  : modal.type === "discard"
+                  {
+                    save: "Save route",
+                    rename: "Rename route",
+                    delete: "Delete route?",
+                    discard: "Discard unsaved edits?",
+                    clear: "Clear this route?",
+                  }[modal.type]
+                }
+              </h2>
+              {modal.type === "save" || modal.type === "rename" ? (
+                <label>
+                  Route name
+                  <input
+                    autoFocus
+                    required
+                    maxLength={80}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+              ) : (
+                <p>
+                  {modal.type === "discard"
                     ? "Your current draft has edits. Continue to discard them."
                     : modal.type === "clear"
                       ? "Remove all waypoints from this draft."
                       : `Remove “${modal.route?.name}” from this device?`}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button type="button" onClick={dismiss}>
-                Cancel
-              </button>
-              <button
-                className="primary"
-                disabled={
-                  (modal.type === "rename" || modal.type === "save") &&
-                  !name.trim()
-                }
-              >
-                {
+                </p>
+              )}
+              <div className="dialog-actions">
+                <button type="button" onClick={dismiss}>
+                  Cancel
+                </button>
+                <button
+                  className="primary"
+                  disabled={
+                    (modal.type === "rename" || modal.type === "save") &&
+                    !name.trim()
+                  }
+                >
                   {
-                    receive: dirty ? "Replace draft" : "Open route",
-                    save: "Save route",
-                    rename: "Rename",
-                    discard: "Discard edits",
-                    clear: "Clear route",
-                    delete: "Delete route",
-                  }[modal.type]
-                }
-              </button>
-            </div>
-          </form>
+                    {
+                      save: "Save route",
+                      rename: "Rename",
+                      discard: "Discard edits",
+                      clear: "Clear route",
+                      delete: "Delete route",
+                    }[modal.type]
+                  }
+                </button>
+              </div>
+            </form>
+          )
         )}
       </dialog>
     </main>
