@@ -32,7 +32,7 @@ export default function Playback({
   useEffect(() => {
     if (!playing || !path.total) return;
     const duration =
-      path.loop.distance > 0 ? (8000 * path.total) / path.loop.distance : 12000;
+      path.loop.distance > 0 ? (3000 * path.total) / path.loop.distance : 4500;
     let previous = performance.now(),
       id = 0;
     function tick(now: number) {
@@ -58,9 +58,12 @@ export default function Playback({
       zIndexOffset: 1500,
       icon: L.divIcon({
         className: "runner-pointer",
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-        html: "<span>➤</span>",
+        iconSize: [22, 24],
+        iconAnchor: [11, 12],
+        html: `<svg aria-hidden="true" width="22" height="24" viewBox="0 0 22 24">
+          <path d="M11 2 20 21 11 17 2 21Z" fill="#fff5e9" stroke="#402b24" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M11 6 16.7 17.9 11 15.3Z" fill="#df896c"/>
+        </svg>`,
       }),
     }).addTo(map);
     marker.current = pointer;
@@ -73,8 +76,8 @@ export default function Playback({
     if (!frame || !marker.current) return;
     marker.current.setLatLng(frame.position);
     const arrow = marker.current.getElement()
-      ?.firstElementChild as HTMLElement | null;
-    if (arrow) arrow.style.transform = "rotate(" + (frame.angle - 90) + "deg)";
+      ?.firstElementChild as SVGSVGElement | null;
+    if (arrow) arrow.style.transform = "rotate(" + frame.angle + "deg)";
   }, [frame, started]);
   if (!frame) return null;
   const label = playing
