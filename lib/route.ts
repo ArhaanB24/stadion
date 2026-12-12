@@ -1,4 +1,3 @@
-import sample from "./sample.json";
 export type Point = [number, number];
 export type Mode = "paths" | "manual";
 export type Segment = {
@@ -84,20 +83,6 @@ export function empty(): Route {
     distance: 0,
     edited: new Date().toISOString(),
   };
-}
-export function starter(): Route {
-  return measure({
-    ...empty(),
-    id: "hyde-park",
-    name: "Hyde Park Circuit",
-    points: sample.pts as Point[],
-    segments: sample.paths.map((line, i) => ({
-      key: "hyde-" + i,
-      mode: "paths",
-      status: "ready",
-      line: line as Point[],
-    })),
-  });
 }
 export function reshape(
   route: Route,

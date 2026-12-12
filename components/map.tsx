@@ -408,7 +408,9 @@ export default function RouteMap(props: Props) {
               ? "Pan mode · Drag to explore"
               : props.route.closed
                 ? "Tap to continue after your laps"
-                : "Tap the map to add a waypoint"}
+                : props.route.points.length === 0
+                  ? "Tap the map to place your start"
+                  : "Tap the map to add a waypoint"}
           </span>
         </div>
         <div className="map-controls">

@@ -28,7 +28,6 @@ import {
 } from "lucide-react";
 import type { Route, Point, Mode } from "../lib/route";
 import {
-  starter,
   empty,
   uid,
   display,
@@ -153,9 +152,7 @@ export default function Page() {
     } catch {
       notice("Stored workspace could not be loaded.");
     }
-    const s = starter();
-    setRoute(s);
-    setSaved([s]);
+    setRoute(empty());
   }, []);
   useEffect(() => {
     if (!r) return;

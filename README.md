@@ -2,7 +2,7 @@
 
 *Know how far before you start.*
 
-A mobile-first running route planner built with Next.js, TypeScript, Tailwind CSS, and Leaflet. The first visit opens an editable Hyde Park Circuit with eight waypoints and measured walking geometry. Select **New route** for a blank draft.
+A mobile-first running route planner built with Next.js, TypeScript, Tailwind CSS, and Leaflet. The first visit opens a blank route at 0.00 km. Search for a place or select **Use my location**, then tap the map to place your start. Returning runners resume their draft.
 
 ## Local setup
 
@@ -33,7 +33,7 @@ npm start
 
 ## Map and service configuration
 
-The basemap uses OpenFreeMap’s OpenMapTiles vector schema with a custom charcoal map style. A small Hyde Park vector extract, fonts, and the starter walking geometry are bundled for immediate rendering. Exploring other areas, search, and new walking routes require a network connection.
+The basemap uses OpenFreeMap’s OpenMapTiles vector schema with a custom charcoal map style. A small Hyde Park vector extract and fonts are bundled for immediate rendering. Exploring other areas, search, and new walking routes require a network connection.
 
 | Environment variable | Purpose |
 | --- | --- |
