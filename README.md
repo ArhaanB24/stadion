@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The default configuration works without API keys. To override a provider, create a local `.env.local` file using the configuration table below. Browser geolocation requires localhost or HTTPS. For phone testing over a LAN, use an HTTPS development origin to exercise location permissions.
+Open [localhost:3000](http://localhost:3000). Planning, local saves and long links work without API keys. To override a provider, create a local `.env.local` file using the configuration table below. Browser geolocation requires localhost or HTTPS. For phone testing over a LAN, use an HTTPS development origin to exercise location permissions.
 
 ```sh
 npm run check
@@ -53,11 +53,16 @@ The public routing and search endpoints are shared services for light use. Reque
 
 ## Share a route
 
-Select **Share** beside Current Route or the share icon in Saved routes. **Copy link** shares a snapshot of the route name, waypoints, segment geometry, drawing modes, loop and lap count. Supported browsers also offer a system share sheet. Recipients can open the route and save an independent copy on their device.
+Selecting **Share** on the current or a saved route inserts one snapshot into the Supabase Postgres table `public.shared_routes`. Drawing, local saves, reopening, playback and sharing a run image do not create short links. **Copy link** and the system share sheet reuse the generated URL. Only the name, points, segment lines, drawing modes, loop, laps and optional measured lap length are included. The server validates the snapshot and assigns a random 128-bit ID.
 
-The URL fragment contains a versioned, gzip-compressed snapshot. Sharing needs no database or account. Anyone with the full link can read it, including the start and finish locations. Later changes to the original do not update earlier links. Links with over 64 KiB of encoded route data are rejected with a message.
+Anyone with the link can preview or save a copy, including the start and finish locations. Local edits and deletion do not affect the snapshot. The table stores `id`, a gzip-compressed, Base64URL-encoded `v1.` route `payload` without a domain, and `created_at`. To revoke a link, delete its row by ID in the Supabase dashboard. Avoid logging request query strings because the lookup includes this ID. Existing `#route=v1.` links continue to open locally. If short links are unavailable, choose **Create long link** for a compressed snapshot in the URL.
 
-Share from a publicly reachable deployment for cross-device use. During development, set `NEXT_PUBLIC_SHARE_URL` to the deployed planner URL to generate public links from localhost. Rebuild after changing this variable.
+### Configure short links
+
+1. Set `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_KEY` to a backend secret key in the ignored `.env.local` file. Never prefix either with `NEXT_PUBLIC_`. Keep the secret out of Git.
+2. Run [the shared routes migration](supabase/migrations/202612130001_shared_routes.sql) once in the Supabase SQL Editor. It enables row level security, removes browser role privileges, and grants the server role only select and insert access to this table. No Storage bucket is required.
+3. Configure the same server variables in your deployment and redeploy. Share from a publicly reachable deployment for cross-device use. If setting `NEXT_PUBLIC_SHARE_URL` for local development, point it to a deployed version using the same table.
+4. The API caps snapshots at 2 MB and limits anonymous traffic per process. Configure distributed rate limiting and usage alerts before scaling across multiple instances.
 
 ## Local persistence
 

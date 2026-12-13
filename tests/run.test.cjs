@@ -371,3 +371,79 @@ test("a corner before a gate and an exact return street allow ordered progress",
   for (let d = 0; d <= 420; d += 2) r.step(d, 1000 + d * 250);
   assert.equal(confirmed(r.s), 420);
 });
+
+test("short link uploads one route snapshot and reopening only reads it", async (t) => {
+  const { createShortLink, readShare } = require("../lib/share.ts");
+  const { POST, GET } = require("../app/api/shares/route.ts");
+  const saved = route();
+  const old = { ...process.env };
+  const base = "http://localhost";
+  const previous = global.location;
+  const calls = [];
+  let stored;
+  t.after(() => {
+    global.location = previous;
+    for (const key of [
+      "SUPABASE_KEY",
+      "SUPABASE_URL",
+      "NEXT_PUBLIC_SHARE_URL",
+    ]) {
+      if (old[key] === undefined) delete process.env[key];
+      else process.env[key] = old[key];
+    }
+  });
+  global.location = { origin: base };
+  delete process.env.NEXT_PUBLIC_SHARE_URL;
+  process.env.SUPABASE_KEY = "test-only";
+  process.env.SUPABASE_URL = "https://project.example";
+  t.mock.method(global, "fetch", async (url, options) => {
+    if (String(url).startsWith("/api/")) {
+      const req = new Request(new URL(url, base), options);
+      return req.method === "POST" ? POST(req) : GET(req);
+    }
+    assert.equal(url.origin, process.env.SUPABASE_URL);
+    assert.equal(options.headers.apikey, "test-only");
+    assert.equal(url.pathname, "/rest/v1/shared_routes");
+    const profile = options.method === "POST" ? "Content-Profile" : "Accept-Profile";
+    assert.equal(options.headers[profile], "public");
+    calls.push(options.method);
+    if (options.method === "POST") {
+      stored = JSON.parse(options.body);
+      return Response.json({});
+    }
+    assert.equal(url.searchParams.get("id"), "eq." + stored.id);
+    assert.equal(url.searchParams.get("select"), "payload");
+    return Response.json([{ payload: stored.payload }]);
+  });
+  const link = new URL(await createShortLink(saved));
+  assert.match(link.hash, /^#r=[\w-]{22}$/);
+  assert.deepEqual(calls, ["POST"]);
+  assert.equal(stored.id, link.hash.slice(3));
+  assert.deepEqual(Object.keys(stored).sort(), ["id", "payload"]);
+  assert.match(stored.payload, /^v1\.[\w-]+$/);
+  const legacy = await readShare("#route=" + stored.payload);
+  assert.deepEqual(legacy.points, saved.points);
+  assert.equal(stored.edited, undefined);
+  const copy = await readShare(link.hash);
+  assert.deepEqual(copy.points, saved.points);
+  assert.equal(copy.measuredLapMeters, 420);
+  assert.notEqual(copy.id, saved.id);
+  await assert.rejects(readShare("#r=bad"));
+  assert.deepEqual(calls, ["POST", "GET"]);
+});
+
+test("invalid share payloads are rejected before storage", async () => {
+  const { POST, GET } = require("../app/api/shares/route.ts");
+  const endpoint = "https://example.org/api/shares";
+  const post = (data) =>
+    POST(
+      new Request(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      }),
+    );
+  assert.equal((await post({ name: "Incomplete" })).status, 400);
+  assert.equal((await post("x".repeat(2000001))).status, 413);
+  assert.equal((await GET(new Request(endpoint + "?id=bad"))).status, 400);
+});

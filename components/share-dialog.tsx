@@ -1,27 +1,30 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Copy, Share2 } from "lucide-react";
-import { shareLink } from "../lib/share";
+import { createShortLink, shareLink } from "../lib/share";
 import { display, type Route } from "../lib/route";
 
 export function ShareDialog({
   route,
+  link,
   unit,
   close,
 }: {
   route: Route;
+  link: Promise<string>;
   unit: "km" | "mi";
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     field = useRef<HTMLInputElement>(null);
+  const [request, setRequest] = useState(link);
   const [url, setUrl] = useState(""),
     [message, setMessage] = useState(""),
     [copied, setCopied] = useState(false);
   useEffect(() => {
     let active = true;
     dialog.current?.showModal();
-    shareLink(route)
+    request
       .then((link) => {
         if (active) setUrl(link);
       })
@@ -34,7 +37,13 @@ export function ShareDialog({
     return () => {
       active = false;
     };
-  }, [route]);
+  }, [request]);
+  function retry(short: boolean) {
+    setMessage("");
+    const next = short ? createShortLink(route) : shareLink(route);
+    void next.catch(() => {});
+    setRequest(next);
+  }
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
@@ -63,6 +72,11 @@ export function ShareDialog({
       <p>
         {route.name} · {display(route.distance, unit)} {unit}
       </p>
+      <p>
+        {url.includes("#route=")
+          ? "This long link contains the route."
+          : "A short link stores a copy of this route in Supabase. Anyone with the link can see the route, including its start and finish."}
+      </p>
       <label>
         Route link
         <input
@@ -81,6 +95,12 @@ export function ShareDialog({
         </p>
       )}
       <p role="status">{message}</p>
+      {!url && message && (
+        <div className="dialog-actions">
+          <button onClick={() => retry(false)}>Create long link</button>
+          <button onClick={() => retry(true)}>Retry</button>
+        </div>
+      )}
       <div className="dialog-actions">
         <button onClick={close}>Close</button>
         {typeof navigator.share === "function" && (

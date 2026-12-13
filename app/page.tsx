@@ -43,7 +43,7 @@ import {
 import RunMode from "../components/run-mode";
 import { useRunBook } from "../lib/run-store";
 import { ShareDialog } from "../components/share-dialog";
-import { readShare } from "../lib/share";
+import { createShortLink, readShare } from "../lib/share";
 const MapView = dynamic(() => import("../components/map"), {
   ssr: false,
   loading: () => <div className="map-wrap loading">Loading map…</div>,
@@ -121,7 +121,10 @@ export default function Page() {
     [library, setLibrary] = useState(false),
     [expanded, setExpanded] = useState(false),
     [modal, setModal] = useState<Modal | null>(null),
-    [sharing, setSharing] = useState<Route | null>(null),
+    [sharing, setSharing] = useState<{
+      route: Route;
+      link: Promise<string>;
+    } | null>(null),
     [name, setName] = useState(""),
     [toast, setToast] = useState(""),
     [persistError, setPersistError] = useState(false);
@@ -134,6 +137,13 @@ export default function Page() {
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     latest = useRef(r);
   latest.current = r;
+  function share(route: Route) {
+    // Initiate the upload only in the user's click handler, never on a render.
+    const link = createShortLink(route);
+    // The dialog might close before it mounts or before the request completes.
+    void link.catch(() => {});
+    setSharing({ route, link });
+  }
   function notice(s: string) {
     clearTimeout(timer.current);
     setToast(s);
@@ -181,18 +191,23 @@ export default function Page() {
     let generation = 0;
     async function receive() {
       const version = ++generation;
-      if (!location.hash.startsWith("#route=")) return;
+      const short = location.hash.startsWith("#r=");
+      if (!short && !location.hash.startsWith("#route=")) return;
+      if (short) notice("Loading shared route…");
       try {
         const route = await readShare(location.hash);
         if (version === generation) {
+          if (short) setToast("");
           setScreen("plan");
           setSharing(null);
           setModal({ type: "receive", route });
         }
-      } catch {
+      } catch (error) {
         if (version === generation)
           notice(
-            "This shared route could not be opened. Check that the whole link was copied.",
+            short && error instanceof Error
+              ? error.message
+              : "This shared route could not be opened. Check that the whole link was copied.",
           );
       }
     }
@@ -372,7 +387,7 @@ export default function Page() {
       <button
         title="Share route"
         aria-label={"Share " + route.name}
-        onClick={() => setSharing(route)}
+        onClick={() => share(route)}
       >
         <Share2 />
       </button>
@@ -548,7 +563,7 @@ export default function Page() {
                         className="share-current"
                         aria-label="Share current route"
                         disabled={!canSave}
-                        onClick={() => setSharing(r)}
+                        onClick={() => share(r)}
                       >
                         <Share2 />
                         Share
@@ -927,7 +942,8 @@ export default function Page() {
       )}
       {sharing && (
         <ShareDialog
-          route={sharing}
+          route={sharing.route}
+          link={sharing.link}
           unit={unit}
           close={() => setSharing(null)}
         />

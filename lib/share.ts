@@ -9,15 +9,15 @@ import {
 } from "./route";
 
 const maxLinkData = 65536;
-const maxJsonBytes = 2_000_000;
+export const maxJsonBytes = 2_000_000;
 
-export async function shareLink(route: Route) {
+export function snapshot(route: Route) {
   if (
     route.points.length < 2 ||
     route.segments.some((s) => s.status !== "ready")
   )
     throw Error("Complete the route before sharing.");
-  const data = JSON.stringify({
+  return {
     name: route.name,
     points: route.points,
     mode: route.mode,
@@ -25,8 +25,45 @@ export async function shareLink(route: Route) {
     laps: route.laps,
     measuredLapMeters: route.measuredLapMeters,
     segments: route.segments.map(({ mode, line }) => [mode, line]),
+  };
+}
+
+function linkBase() {
+  const url = new URL(
+    process.env.NEXT_PUBLIC_SHARE_URL || "/",
+    location.origin,
+  );
+  if (!["http:", "https:"].includes(url.protocol))
+    throw Error("Configure an HTTP or HTTPS sharing URL.");
+  url.search = "";
+  return url;
+}
+
+export const validId = /^[A-Za-z0-9_-]{22}$/;
+
+export async function createShortLink(route: Route) {
+  const url = linkBase();
+  const body = JSON.stringify(snapshot(route));
+  if (new Blob([body]).size > maxJsonBytes)
+    throw Error("This route is too large to share.");
+  const response = await fetch("/api/shares", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
   });
-  const blob = new Blob([data]);
+  if (response.status === 429)
+    throw Error("Too many links. Try again in a minute.");
+  if (!response.ok)
+    throw Error("Short link unavailable. Retry or create a long link.");
+  const { id } = await response.json();
+  if (typeof id !== "string" || !validId.test(id))
+    throw Error("Invalid share response.");
+  url.hash = "r=" + id;
+  return url.href;
+}
+
+export async function shareLink(route: Route) {
+  const blob = new Blob([JSON.stringify(snapshot(route))]);
   const tooLong = "This route has too much detail for a share link.";
   if (blob.size > maxJsonBytes) throw Error(tooLong);
   const bytes = new Uint8Array(
@@ -39,13 +76,7 @@ export async function shareLink(route: Route) {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
-  const url = new URL(
-    process.env.NEXT_PUBLIC_SHARE_URL || location.pathname,
-    location.origin,
-  );
-  if (!["http:", "https:"].includes(url.protocol))
-    throw Error("Configure an HTTP or HTTPS sharing URL.");
-  url.search = "";
+  const url = linkBase();
   url.hash = "route=v1." + base64;
   return url.href;
 }
@@ -66,13 +97,34 @@ function mode(m: unknown): m is Mode {
 export async function readShare(hash: string): Promise<Route> {
   const invalid = () =>
     new Error("This route link is incomplete or unsupported.");
+  if (hash.startsWith("#r=")) {
+    const id = hash.slice(3);
+    if (!validId.test(id)) throw invalid();
+    const response = await fetch("/api/shares?id=" + id, { cache: "no-store" });
+    if (!response.ok)
+      throw Error(
+        response.status === 404
+          ? "This route link no longer exists."
+          : "Unable to load the route. Check your connection and retry.",
+      );
+    return parseSnapshot(await response.json());
+  }
+  if (hash.length > maxLinkData + 10 || !hash.startsWith("#route="))
+    throw invalid();
+  return decodePayload(hash.slice(7));
+}
+
+// Short links use the same format as legacy URLs but allow larger payloads.
+export async function decodePayload(payload: unknown): Promise<Route> {
+  const invalid = () => new Error("Invalid route payload.");
   if (
-    hash.length > maxLinkData + 10 ||
-    !/^#route=v1\.[A-Za-z0-9_-]+$/.test(hash)
+    typeof payload !== "string" ||
+    payload.length > 2700000 ||
+    !/^v1\.[A-Za-z0-9_-]+$/.test(payload)
   )
     throw invalid();
   const bytes = Uint8Array.from(
-    atob(hash.slice(10).replaceAll("-", "+").replaceAll("_", "/")),
+    atob(payload.slice(3).replaceAll("-", "+").replaceAll("_", "/")),
     (c) => c.charCodeAt(0),
   );
   const reader = new Blob([bytes])
@@ -91,7 +143,13 @@ export async function readShare(hash: string): Promise<Route> {
     }
     chunks.push(new Uint8Array(value));
   }
-  const d = JSON.parse(await new Blob(chunks).text());
+  return parseSnapshot(JSON.parse(await new Blob(chunks).text()));
+}
+
+export function parseSnapshot(data: unknown): Route {
+  const invalid = () => new Error("Invalid route data.");
+  if (!data || typeof data !== "object") throw invalid();
+  const d = data as ReturnType<typeof snapshot>;
   if (
     !d ||
     typeof d.name !== "string" ||
@@ -106,7 +164,8 @@ export async function readShare(hash: string): Promise<Route> {
     (d.loop > 0 && d.loop < 3) ||
     d.loop > d.points.length ||
     (d.measuredLapMeters !== undefined &&
-      (!d.loop ||
+      (typeof d.measuredLapMeters !== "number" ||
+        !d.loop ||
         !Number.isFinite(d.measuredLapMeters) ||
         d.measuredLapMeters < 1 ||
         d.measuredLapMeters > 1000000)) ||
