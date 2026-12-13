@@ -40,6 +40,8 @@ import {
   measure,
   makeSegment,
 } from "../lib/route";
+import RunMode from "../components/run-mode";
+import { useRunBook } from "../lib/run-store";
 import { ShareDialog } from "../components/share-dialog";
 import { readShare } from "../lib/share";
 const MapView = dynamic(() => import("../components/map"), {
@@ -123,6 +125,11 @@ export default function Page() {
     [name, setName] = useState(""),
     [toast, setToast] = useState(""),
     [persistError, setPersistError] = useState(false);
+  const [screen, setScreen] = useState<"launch" | "plan" | "run" | "draw">(
+    "launch",
+  );
+  const [runRoute, setRunRoute] = useState("");
+  const { book, update, issue } = useRunBook();
   const dialog = useRef<HTMLDialogElement>(null),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     latest = useRef(r);
@@ -178,6 +185,7 @@ export default function Page() {
       try {
         const route = await readShare(location.hash);
         if (version === generation) {
+          setScreen("plan");
           setSharing(null);
           setModal({ type: "receive", route });
         }
@@ -328,7 +336,10 @@ export default function Page() {
         setSaved((s) => [next, ...s.filter((v) => v.id !== next.id)]);
         setRoute(next);
         setDirty(false);
-        notice("Route saved on this device.");
+        if (screen === "draw") {
+          setRunRoute(next.id);
+          setScreen("run");
+        } else notice("Route saved on this device.");
       } else if (modal.route) {
         setSaved((s) => s.map((v) => (v.id === next.id ? next : v)));
         if (next.id === r.id) setRoute({ ...r, name: next.name });
@@ -395,423 +406,497 @@ export default function Page() {
   const canSave = !!r && r.points.length >= 2 && !pending && !failed.length;
   return (
     <main className="flex min-h-dvh flex-col">
-      <header className="header">
-        <a
-          className="brand"
-          href="#"
-          onClick={(e) => {
-            e.preventDefault();
-            setLibrary(false);
-          }}
-          aria-label="Stadion planner"
-        >
-          <svg viewBox="0 0 44 33" aria-hidden="true">
-            <path d="M1 26 16 3h7L8 26zm13 4L29 7h7L21 30zm13 0 11-17h6L33 30z" />
-          </svg>
-          <span className="brand-copy">
-            Stadion
-            <em>Know how far before you start.</em>
-          </span>
-        </a>
-        <nav>
-          <button
-            className={!library ? "active" : ""}
-            onClick={() => setLibrary(false)}
-          >
-            <RouteIcon />
-            Planner
-          </button>
-          <button
-            className={library ? "active" : ""}
-            onClick={() => setLibrary(true)}
-          >
-            <LibraryBig />
-            Saved routes
-          </button>
-        </nav>
-        <button className="new-btn" onClick={fresh}>
-          <Plus />
-          New route
-        </button>
-      </header>
-      {r && (
-        <div
-          className={
-            "workspace " +
-            (expanded ? "expanded " : "") +
-            (library ? "in-library" : "")
+      {screen === "launch" ? (
+        <section className="mode-launch">
+          <div className="launch-content">
+            <div className="launch-brand">
+              <svg viewBox="0 0 44 33" aria-hidden="true">
+                <path d="M1 26 16 3h7L8 26zm13 4L29 7h7L21 30zm13 0 11-17h6L33 30z" />
+              </svg>
+              <h1>Stadion</h1>
+            </div>
+            <p>Know how far before you start.</p>
+            <div className="launch-options">
+              <button
+                onClick={() => {
+                  setScreen("plan");
+                  setLibrary(false);
+                }}
+              >
+                <RouteIcon />
+                <strong>Plan Mode</strong>
+                <span>Draw and save a route.</span>
+                <ChevronRight />
+              </button>
+              <button onClick={() => setScreen("run")}>
+                <Footprints />
+                <strong>Run Mode</strong>
+                <span>
+                  {book.active
+                    ? "Resume run"
+                    : "Choose a route and start a run."}
+                </span>
+                <ChevronRight />
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : screen === "run" ? (
+        <RunMode
+          saved={saved}
+          selected={runRoute}
+          select={setRunRoute}
+          draw={() =>
+            guarded(() => {
+              open(empty());
+              setScreen("draw");
+            })
           }
-        >
-          <aside className="sidebar">
-            <button
-              className="sheet-grip"
-              aria-label={expanded ? "Collapse controls" : "Expand controls"}
-              onClick={() => setExpanded(!expanded)}
+          home={() => setScreen("launch")}
+          unit={unit}
+          book={book}
+          update={update}
+          issue={issue}
+        />
+      ) : (
+        <>
+          <header className="header">
+            <a
+              className="brand"
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                setLibrary(false);
+                setScreen("launch");
+              }}
+              aria-label="Stadion mode selection"
             >
-              <i />
+              <svg viewBox="0 0 44 33" aria-hidden="true">
+                <path d="M1 26 16 3h7L8 26zm13 4L29 7h7L21 30zm13 0 11-17h6L33 30z" />
+              </svg>
+              <span className="brand-copy">
+                Stadion
+                <em>Know how far before you start.</em>
+              </span>
+            </a>
+            <nav>
+              <button
+                className={!library ? "active" : ""}
+                onClick={() => setLibrary(false)}
+              >
+                <RouteIcon />
+                Planner
+              </button>
+              <button
+                className={library ? "active" : ""}
+                onClick={() => setLibrary(true)}
+              >
+                <LibraryBig />
+                Saved routes
+              </button>
+            </nav>
+            <button
+              className="mode-back"
+              onClick={() => setScreen(screen === "draw" ? "run" : "launch")}
+            >
+              {screen === "draw" ? "Run setup" : "Modes"}
             </button>
-            <div className="side-inner">
-              <div className="route-head">
-                <div className="eyebrow">
-                  <span className="live-dot" />
-                  CURRENT ROUTE
-                  <button
-                    className="share-current"
-                    aria-label="Share current route"
-                    disabled={!canSave}
-                    onClick={() => setSharing(r)}
-                  >
-                    <Share2 />
-                    Share
-                  </button>
-                </div>
-                <div className="route-name">
-                  <h1>{r.name}</h1>
-                  <button
-                    className="bare"
-                    aria-label="Rename current route"
-                    onClick={() => ask({ type: "rename" })}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    className="mobile-expand"
-                    onClick={() => setExpanded(!expanded)}
-                    aria-label="Toggle route controls"
-                  >
-                    {expanded ? <ChevronDown /> : <ChevronUp />}
-                  </button>
-                </div>
-              </div>
-              <div className="distance-card">
-                <Contours />
-                <div className="metric-head">
-                  <span className="eyebrow">PLANNED DISTANCE</span>
-                  <div className="unit-toggle">
-                    {(["km", "mi"] as const).map((u) => (
-                      <button
-                        key={u}
-                        aria-pressed={unit === u}
-                        className={unit === u ? "chosen" : ""}
-                        onClick={() => setUnit(u)}
-                      >
-                        {u}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="distance">
-                  <strong>{display(r.distance, unit)}</strong>
-                  <span>{unit}</span>
-                </div>
-                <div className="metrics-meta">
-                  <span>
-                    <Waypoints />
-                    {r.points.length} waypoints
-                  </span>
+            <button className="new-btn" onClick={fresh}>
+              <Plus />
+              New route
+            </button>
+          </header>
+          {r && (
+            <div
+              className={
+                "workspace " +
+                (expanded ? "expanded " : "") +
+                (library ? "in-library" : "")
+              }
+            >
+              <aside className="sidebar">
+                <button
+                  className="sheet-grip"
+                  aria-label={
+                    expanded ? "Collapse controls" : "Expand controls"
+                  }
+                  onClick={() => setExpanded(!expanded)}
+                >
                   <i />
-                  <span>
-                    <RouteIcon />
-                    {onward
-                      ? "Loop + onward"
-                      : r.closed
-                        ? "Closed loop"
-                        : "Open route"}
-                  </span>
-                </div>
-              </div>
-              <div className="mobile-actions">
-                <button onClick={() => setExpanded(!expanded)}>
-                  <Waypoints />
-                  {failed.length
-                    ? "Review segment"
-                    : pending
-                      ? "Finding path…"
-                      : "Controls"}
                 </button>
-                <button disabled={!canSave} onClick={save}>
-                  <Bookmark />
-                  Save route
-                </button>
-              </div>
-              <div className="details">
-                <section className="mode-section">
-                  <h2>Drawing mode</h2>
-                  <div className="mode-switch">
-                    {(["paths", "manual"] as Mode[]).map((mode) => (
+                <div className="side-inner">
+                  <div className="route-head">
+                    <div className="eyebrow">
+                      <span className="live-dot" />
+                      CURRENT ROUTE
                       <button
-                        aria-pressed={r.mode === mode}
-                        className={r.mode === mode ? "selected" : ""}
-                        key={mode}
-                        onClick={() => {
-                          if (r.mode !== mode) edit({ ...r, mode });
-                        }}
+                        className="share-current"
+                        aria-label="Share current route"
+                        disabled={!canSave}
+                        onClick={() => setSharing(r)}
                       >
-                        {mode === "paths" ? (
-                          <Footprints />
-                        ) : (
-                          <GitCommitHorizontal />
-                        )}
-                        {mode === "paths" ? "Follow paths" : "Manual"}
+                        <Share2 />
+                        Share
                       </button>
-                    ))}
+                    </div>
+                    <div className="route-name">
+                      <h1>{r.name}</h1>
+                      <button
+                        className="bare"
+                        aria-label="Rename current route"
+                        onClick={() => ask({ type: "rename" })}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                      <button
+                        className="mobile-expand"
+                        onClick={() => setExpanded(!expanded)}
+                        aria-label="Toggle route controls"
+                      >
+                        {expanded ? <ChevronDown /> : <ChevronUp />}
+                      </button>
+                    </div>
                   </div>
-                  <p>
-                    {r.mode === "paths"
-                      ? "Snap waypoints to walkable paths."
-                      : "Connect waypoints with straight lines."}
-                  </p>
-                </section>
-                <section className="tools-section">
-                  <h2>Route tools</h2>
-                  <div className="tools-row">
-                    <button onClick={undo} disabled={!history.length}>
-                      <Undo2 />
-                      Undo
+                  <div className="distance-card">
+                    <Contours />
+                    <div className="metric-head">
+                      <span className="eyebrow">ESTIMATED DISTANCE</span>
+                      <div className="unit-toggle">
+                        {(["km", "mi"] as const).map((u) => (
+                          <button
+                            key={u}
+                            aria-pressed={unit === u}
+                            className={unit === u ? "chosen" : ""}
+                            onClick={() => setUnit(u)}
+                          >
+                            {u}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="distance">
+                      <strong>{display(r.distance, unit)}</strong>
+                      <span>{unit}</span>
+                    </div>
+                    <div className="metrics-meta">
+                      <span>
+                        <Waypoints />
+                        {r.points.length} waypoints
+                      </span>
+                      <i />
+                      <span>
+                        <RouteIcon />
+                        {onward
+                          ? "Loop + onward"
+                          : r.closed
+                            ? "Closed loop"
+                            : "Open route"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mobile-actions">
+                    <button onClick={() => setExpanded(!expanded)}>
+                      <Waypoints />
+                      {failed.length
+                        ? "Review segment"
+                        : pending
+                          ? "Finding path…"
+                          : "Controls"}
                     </button>
-                    <button
-                      onClick={() => setFit((f) => f + 1)}
-                      disabled={!r.points.length}
-                    >
-                      <Maximize />
-                      Fit route
-                    </button>
-                    <button
-                      disabled={!r.points.length}
-                      onClick={() => ask({ type: "clear" })}
-                    >
-                      <Trash2 />
-                      Clear
+                    <button disabled={!canSave} onClick={save}>
+                      <Bookmark />
+                      {screen === "draw" ? "Save for run" : "Save route"}
                     </button>
                   </div>
-                  <button
-                    className="loop-btn"
-                    disabled={r.points.length < 3}
-                    onClick={() =>
-                      edit(r.closed ? unrepeat(r) : reshape(r, r.points, true))
-                    }
-                  >
-                    <Repeat2 />
-                    {onward
-                      ? "Remove lap repeat"
-                      : r.closed
-                        ? "Open loop"
-                        : "Close loop"}
-                    <ChevronRight className="end-icon" />
-                  </button>
-                  {r.closed && (
-                    <div className="laps">
-                      <div>
-                        <b>Laps</b>
-                        <small>
-                          {display(breakdown!.lap, unit)} {unit} per lap
-                          {onward && (
-                            <>
-                              <br />+ {display(breakdown!.onward, unit)} {unit}{" "}
-                              after laps
-                            </>
-                          )}
-                        </small>
+                  <div className="details">
+                    <section className="mode-section">
+                      <h2>Drawing mode</h2>
+                      <div className="mode-switch">
+                        {(["paths", "manual"] as Mode[]).map((mode) => (
+                          <button
+                            aria-pressed={r.mode === mode}
+                            className={r.mode === mode ? "selected" : ""}
+                            key={mode}
+                            onClick={() => {
+                              if (r.mode !== mode) edit({ ...r, mode });
+                            }}
+                          >
+                            {mode === "paths" ? (
+                              <Footprints />
+                            ) : (
+                              <GitCommitHorizontal />
+                            )}
+                            {mode === "paths" ? "Follow paths" : "Manual"}
+                          </button>
+                        ))}
+                      </div>
+                      <p>
+                        {r.mode === "paths"
+                          ? "Snap waypoints to walkable paths."
+                          : "Connect waypoints with straight lines."}
+                      </p>
+                    </section>
+                    <section className="tools-section">
+                      <h2>Route tools</h2>
+                      <div className="tools-row">
+                        <button onClick={undo} disabled={!history.length}>
+                          <Undo2 />
+                          Undo
+                        </button>
+                        <button
+                          onClick={() => setFit((f) => f + 1)}
+                          disabled={!r.points.length}
+                        >
+                          <Maximize />
+                          Fit route
+                        </button>
+                        <button
+                          disabled={!r.points.length}
+                          onClick={() => ask({ type: "clear" })}
+                        >
+                          <Trash2 />
+                          Clear
+                        </button>
                       </div>
                       <button
-                        aria-label="Fewer laps"
-                        disabled={r.laps <= 1}
-                        onClick={() => edit({ ...r, laps: r.laps - 1 })}
-                      >
-                        <Minus />
-                      </button>
-                      <input
-                        aria-label="Lap count"
-                        type="number"
-                        min="1"
-                        max="9999"
-                        value={r.laps}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (Number.isInteger(n) && n >= 1 && n <= 9999)
-                            edit({ ...r, laps: n });
-                        }}
-                      />
-                      <button
-                        aria-label="More laps"
-                        disabled={r.laps >= 9999}
-                        onClick={() => edit({ ...r, laps: r.laps + 1 })}
-                      >
-                        <Plus />
-                      </button>
-                    </div>
-                  )}
-                </section>
-                {pending && (
-                  <div className="routing-state">
-                    <LoaderCircle className="spin" />
-                    Finding walking path…
-                  </div>
-                )}
-                {failed.map((s) => {
-                  const i = r.segments.indexOf(s);
-                  return (
-                    <div key={s.key} className="routing-state error">
-                      <span>
-                        Segment {i + 1} unavailable · excluded from distance
-                      </span>
-                      <button
+                        className="loop-btn"
+                        disabled={r.points.length < 3}
                         onClick={() =>
-                          edit({
-                            ...r,
-                            segments: r.segments.map((t) =>
-                              t === s
-                                ? { ...s, key: uid(), status: "pending" }
-                                : t,
-                            ),
-                          })
+                          edit(
+                            r.closed ? unrepeat(r) : reshape(r, r.points, true),
+                          )
                         }
                       >
-                        Retry
+                        <Repeat2 />
+                        {onward
+                          ? "Remove lap repeat"
+                          : r.closed
+                            ? "Open loop"
+                            : "Close loop"}
+                        <ChevronRight className="end-icon" />
                       </button>
-                      <button
-                        onClick={() =>
-                          edit({
-                            ...r,
-                            segments: r.segments.map((t) =>
-                              t === s
-                                ? makeSegment(
-                                    r.points[endpoints(r, i)[0]],
-                                    r.points[endpoints(r, i)[1]],
-                                    "manual",
-                                  )
-                                : t,
-                            ),
-                          })
-                        }
-                      >
-                        Use manual
-                      </button>
-                    </div>
-                  );
-                })}
-                <button className="save-btn" disabled={!canSave} onClick={save}>
-                  <Bookmark />
-                  Save route
-                </button>
-                <section className="saved-section">
-                  <div className="saved-heading">
-                    <h2>Saved routes</h2>
+                      {r.closed && (
+                        <div className="laps">
+                          <div>
+                            <b>Laps</b>
+                            <small>
+                              {display(breakdown!.lap, unit)} {unit} per lap
+                              {onward && (
+                                <>
+                                  <br />+ {display(breakdown!.onward, unit)}{" "}
+                                  {unit} after laps
+                                </>
+                              )}
+                            </small>
+                          </div>
+                          <button
+                            aria-label="Fewer laps"
+                            disabled={r.laps <= 1}
+                            onClick={() => edit({ ...r, laps: r.laps - 1 })}
+                          >
+                            <Minus />
+                          </button>
+                          <input
+                            aria-label="Lap count"
+                            type="number"
+                            min="1"
+                            max="9999"
+                            value={r.laps}
+                            onChange={(e) => {
+                              const n = Number(e.target.value);
+                              if (Number.isInteger(n) && n >= 1 && n <= 9999)
+                                edit({ ...r, laps: n });
+                            }}
+                          />
+                          <button
+                            aria-label="More laps"
+                            disabled={r.laps >= 9999}
+                            onClick={() => edit({ ...r, laps: r.laps + 1 })}
+                          >
+                            <Plus />
+                          </button>
+                        </div>
+                      )}
+                    </section>
+                    {pending && (
+                      <div className="routing-state">
+                        <LoaderCircle className="spin" />
+                        Finding walking path…
+                      </div>
+                    )}
+                    {failed.map((s) => {
+                      const i = r.segments.indexOf(s);
+                      return (
+                        <div key={s.key} className="routing-state error">
+                          <span>
+                            Segment {i + 1} unavailable · excluded from distance
+                          </span>
+                          <button
+                            onClick={() =>
+                              edit({
+                                ...r,
+                                segments: r.segments.map((t) =>
+                                  t === s
+                                    ? { ...s, key: uid(), status: "pending" }
+                                    : t,
+                                ),
+                              })
+                            }
+                          >
+                            Retry
+                          </button>
+                          <button
+                            onClick={() =>
+                              edit({
+                                ...r,
+                                segments: r.segments.map((t) =>
+                                  t === s
+                                    ? makeSegment(
+                                        r.points[endpoints(r, i)[0]],
+                                        r.points[endpoints(r, i)[1]],
+                                        "manual",
+                                      )
+                                    : t,
+                                ),
+                              })
+                            }
+                          >
+                            Use manual
+                          </button>
+                        </div>
+                      );
+                    })}
                     <button
-                      aria-label="Open saved routes"
-                      className="bare"
-                      onClick={() => setLibrary(true)}
+                      className="save-btn"
+                      disabled={!canSave}
+                      onClick={save}
                     >
-                      <ArrowUpRight size={17} />
+                      <Bookmark />
+                      {screen === "draw" ? "Save for run" : "Save route"}
+                    </button>
+                    <section className="saved-section">
+                      <div className="saved-heading">
+                        <h2>Saved routes</h2>
+                        <button
+                          aria-label="Open saved routes"
+                          className="bare"
+                          onClick={() => setLibrary(true)}
+                        >
+                          <ArrowUpRight size={17} />
+                        </button>
+                      </div>
+                      {saved.length ? (
+                        saved.slice(0, 3).map((v) => (
+                          <button
+                            className="saved-row"
+                            key={v.id}
+                            onClick={() => reopen(v)}
+                          >
+                            <RouteThumb r={v} />
+                            <span>
+                              <b>{v.name}</b>
+                              <small>
+                                {display(v.distance, unit)} {unit}
+                                {v.closed
+                                  ? " · " +
+                                    v.laps +
+                                    " lap" +
+                                    (v.laps === 1 ? "" : "s")
+                                  : ""}{" "}
+                                ·{" "}
+                                {new Date(v.edited).toLocaleDateString(
+                                  undefined,
+                                  {
+                                    month: "short",
+                                    day: "numeric",
+                                  },
+                                )}
+                              </small>
+                            </span>
+                            <ChevronRight />
+                          </button>
+                        ))
+                      ) : (
+                        <p>Your saved routes will appear here.</p>
+                      )}
+                    </section>
+                  </div>
+                </div>
+                <div className="device">
+                  <HardDrive />
+                  Saved on this device
+                </div>
+              </aside>
+              <MapView
+                unit={unit}
+                route={r}
+                fit={fit}
+                onAdd={add}
+                canUndo={history.length > 0}
+                onUndo={undo}
+                onMove={move}
+                onExit={(i) => {
+                  edit(exitToFinish(r, i));
+                  notice("Finish leg updated through the selected exit.");
+                }}
+                onRemove={(i) =>
+                  edit(
+                    reshape(
+                      r,
+                      r.points.filter((_, j) => j !== i),
+                    ),
+                  )
+                }
+                notice={notice}
+              />
+              {library && (
+                <section className="library">
+                  <div className="library-head">
+                    <div>
+                      <div className="eyebrow">
+                        <HardDrive size={14} /> ON THIS DEVICE
+                      </div>
+                      <h1>Saved routes</h1>
+                    </div>
+                    <button
+                      className="icon-btn"
+                      onClick={() => setLibrary(false)}
+                      aria-label="Close saved routes"
+                    >
+                      <X />
                     </button>
                   </div>
                   {saved.length ? (
-                    saved.slice(0, 3).map((v) => (
-                      <button
-                        className="saved-row"
-                        key={v.id}
-                        onClick={() => reopen(v)}
-                      >
-                        <RouteThumb r={v} />
-                        <span>
-                          <b>{v.name}</b>
-                          <small>
-                            {display(v.distance, unit)} {unit}
-                            {v.closed
-                              ? " · " +
-                                v.laps +
-                                " lap" +
-                                (v.laps === 1 ? "" : "s")
-                              : ""}{" "}
-                            ·{" "}
-                            {new Date(v.edited).toLocaleDateString(undefined, {
-                              month: "short",
-                              day: "numeric",
-                            })}
-                          </small>
-                        </span>
-                        <ChevronRight />
-                      </button>
+                    saved.map((v) => (
+                      <div className="library-row" key={v.id}>
+                        <button className="saved-row" onClick={() => reopen(v)}>
+                          <RouteThumb r={v} />
+                          <span>
+                            <b>{v.name}</b>
+                            <small>
+                              {display(v.distance, unit)} {unit}
+                              {v.closed ? " · " + v.laps + " laps" : ""} ·{" "}
+                              {new Date(v.edited).toLocaleDateString()}
+                            </small>
+                          </span>
+                        </button>
+                        {menu(v)}
+                      </div>
                     ))
                   ) : (
-                    <p>Your saved routes will appear here.</p>
+                    <div className="lib-empty">
+                      <FolderOpen />
+                      <h2>No saved routes yet</h2>
+                      <button onClick={() => setLibrary(false)}>
+                        Back to planner
+                      </button>
+                    </div>
                   )}
                 </section>
-              </div>
-            </div>
-            <div className="device">
-              <HardDrive />
-              Saved on this device
-            </div>
-          </aside>
-          <MapView
-            unit={unit}
-            route={r}
-            fit={fit}
-            onAdd={add}
-            canUndo={history.length > 0}
-            onUndo={undo}
-            onMove={move}
-            onExit={(i) => {
-              edit(exitToFinish(r, i));
-              notice("Finish leg updated through the selected exit.");
-            }}
-            onRemove={(i) =>
-              edit(
-                reshape(
-                  r,
-                  r.points.filter((_, j) => j !== i),
-                ),
-              )
-            }
-            notice={notice}
-          />
-          {library && (
-            <section className="library">
-              <div className="library-head">
-                <div>
-                  <div className="eyebrow">
-                    <HardDrive size={14} /> ON THIS DEVICE
-                  </div>
-                  <h1>Saved routes</h1>
-                </div>
-                <button
-                  className="icon-btn"
-                  onClick={() => setLibrary(false)}
-                  aria-label="Close saved routes"
-                >
-                  <X />
-                </button>
-              </div>
-              {saved.length ? (
-                saved.map((v) => (
-                  <div className="library-row" key={v.id}>
-                    <button className="saved-row" onClick={() => reopen(v)}>
-                      <RouteThumb r={v} />
-                      <span>
-                        <b>{v.name}</b>
-                        <small>
-                          {display(v.distance, unit)} {unit}
-                          {v.closed ? " · " + v.laps + " laps" : ""} ·{" "}
-                          {new Date(v.edited).toLocaleDateString()}
-                        </small>
-                      </span>
-                    </button>
-                    {menu(v)}
-                  </div>
-                ))
-              ) : (
-                <div className="lib-empty">
-                  <FolderOpen />
-                  <h2>No saved routes yet</h2>
-                  <button onClick={() => setLibrary(false)}>
-                    Back to planner
-                  </button>
-                </div>
               )}
-            </section>
+            </div>
           )}
-        </div>
+        </>
       )}
       {(toast || persistError) && (
         <div className="toast" role="status">

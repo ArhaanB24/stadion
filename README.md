@@ -2,7 +2,7 @@
 
 *Know how far before you start.*
 
-A mobile-first running route planner built with Next.js, TypeScript, Tailwind CSS, and Leaflet. The first visit opens a blank route at 0.00 km. Search for a place or select **Use my location**, then tap the map to place your start. Returning runners resume their draft.
+A mobile-first running route planner built with Next.js, TypeScript, Tailwind CSS, and Leaflet. The launch screen offers **Plan Mode** and **Run Mode**. Plan Mode opens your draft or a blank route at 0.00 km. Search for a place or select **Use my location**, then tap the map to place your start. Returning runners resume their draft.
 
 ## Local setup
 
@@ -17,6 +17,7 @@ Open [localhost:3000](http://localhost:3000). The default configuration works wi
 
 ```sh
 npm run check
+npm test
 npm run build
 npm start
 ```
@@ -69,3 +70,24 @@ TypeScript checks and the production build pass. Browser checks covered desktop 
 ## Route playback
 
 Select **Play route** on a completed route to follow its stored geometry. The pointer traverses each circuit in order, displays the current lap, then follows the exit leg once. Pause, scrub the progress bar, or replay from the start. Shared links open a map preview with the circuit length, repetition count, onward distance and playback controls. Opening a copy in the planner is optional.
+
+
+## Run Mode
+
+Choose a saved route or **Draw a route** and use **Save for run** to return to setup. The full plan includes any exit leg once. On circuits, a custom distance or lap goal uses the loop alone. Reverse changes the circuit direction while keeping the exit in its drawn direction. Open routes support shorter distance goals in either direction. The map shows the start, direction arrow and target finish. Darker terracotta marks loops and retraced stretches.
+
+**Start run** starts the clock immediately. Begin near the start marker. The app snapshots the plan and uses the stored measurement (including an optional measuredLapMeters value) or derives distance from the line. Map-traced distances are estimates. Checkpoints occur every 25 m, at lap and kilometre boundaries and at the target. The next gate requires an accurate forward approach. Repeated visits use separate cumulative distances. Recent pace uses up to five confirmed checkpoints. A finish cue depends on detecting the crossing and device support for vibration or audio.
+
+**Pause** excludes time until **Resume**. **End run** saves a partial result. Run history and active checkpoints live in browser storage under `stadion.runs.v1`. Live fixes stay in memory. A reload returns to mode selection. **Resume run** restores the active session and clock, including time away unless manually paused.
+
+### Pocket Mode
+
+During an active run, tap **Pocket Mode**. The dark screen blocks accidental taps while showing elapsed time, confirmed distance and GPS status. Hold the unlock button for 1.5 seconds and release to return to the controls. Unlocking keeps the run going. Finishing exits Pocket Mode automatically.
+
+On HTTPS or localhost, Stadion requests a [screen wake lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) to prevent idle sleep. Check for **Screen awake** before putting the phone away. If the request fails or the OS releases it, the touch guard still works but the screen can sleep. Stadion requests the lock again when the page becomes visible and releases it on exit. Keeping the display on uses battery. You can lower brightness manually.
+
+### Screen locking and GPS gaps
+
+Keep the browser visible during a run. The [web geolocation specification](https://www.w3.org/TR/geolocation/#request-a-position) limits watch updates to visible, fully active documents. A screen lock or background tab can suspend fixes and delay or prevent an alert. Elapsed time uses timestamps and continues during weak GPS or locking. A visibility change, interruption or stale reading clears crossing evidence. Return near the last confirmed position (blue dot) and move forward to re-establish progress. The app does not credit a missed stretch from a later GPS fix.
+
+Simulated Chrome tests covered timed interruptions, manual pause, reload, confirmation recovery, finish and result persistence. Physical screen locking, outdoor GPS accuracy and actual device vibration or audio remain unverified.

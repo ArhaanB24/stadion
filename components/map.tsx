@@ -26,6 +26,13 @@ type Props = {
   route: Route;
   fit: number;
   preview?: boolean;
+  runPins?: {
+    start: Point;
+    finish: Point;
+    direction: Point;
+    angle: number;
+    confirmed?: Point;
+  };
   unit: "km" | "mi";
   onAdd?: (p: Point) => void;
   onMove?: (i: number, p: Point) => void;
@@ -74,6 +81,7 @@ export default function RouteMap(props: Props) {
     if (pts.length > 1) {
       const size = m.getSize();
       m.fitBounds(L.latLngBounds(pts), {
+        animate: false,
         paddingTopLeft: [
           Math.min(110, size.x * 0.14),
           Math.min(110, size.y * 0.2),
@@ -84,7 +92,7 @@ export default function RouteMap(props: Props) {
         ],
         maxZoom: props.preview ? 20 : 18,
       });
-    } else if (pts[0]) m.setView(pts[0], 16);
+    } else if (pts[0]) m.setView(pts[0], 16, { animate: false });
   }
   useEffect(() => {
     if (!host.current) return;
@@ -140,109 +148,166 @@ export default function RouteMap(props: Props) {
   }, []);
   useEffect(() => {
     if (ready && props.fit) fit();
-  }, [props.fit, ready]);
+  }, [props.fit, ready, props.runPins ? props.route.segments : null]);
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     const group = L.layerGroup().addTo(m),
       r = props.route;
-    for (const [index, s] of r.segments.entries()) {
-      const sharedExit = props.preview && r.closed && index >= loopSize(r);
-      const pending = s.status !== "ready";
-      L.polyline(s.line, {
-        color: "#432e28",
+    // Put all outlines under the strokes. Translucent terracotta over a
+    // light base deepens wherever two paths retrace the same stretch.
+    const lines = r.segments.map((s) => s.line);
+    if (lines.length) {
+      L.polyline(lines, {
+        color: "#412921",
         weight: 8,
-        opacity: 0.95,
         interactive: false,
       }).addTo(group);
-      L.polyline(s.line, {
-        color: pending ? "#f5d2a0" : sharedExit ? "#a5d4d7" : "#df896c",
-        weight: 4.5,
-        opacity: 1,
-        dashArray: pending ? "5 8" : sharedExit ? "8 4" : undefined,
+      L.polyline(lines, {
+        color: "#ffd8bb",
+        weight: 5,
         interactive: false,
       }).addTo(group);
     }
-    const hasOnward = r.closed && loopSize(r) < r.points.length;
-    r.points.forEach((p, i) => {
-      const isStart = i === 0,
-        isEnd = i === r.points.length - 1 && (!r.closed || hasOnward);
-      const tag = isStart
-        ? hasOnward
-          ? "Start / loop exit"
-          : r.closed
-            ? "Start / finish"
-            : "Start"
-        : isEnd
-          ? "Finish"
-          : "";
-      const marker = L.marker(p, {
-        draggable: !props.preview,
-        interactive: !props.preview,
-        keyboard: !props.preview,
-        title: "Waypoint " + (i + 1) + (tag ? " · " + tag : ""),
-        alt: "Waypoint " + (i + 1),
-        autoPan: true,
-        zIndexOffset: tag ? 600 : 200,
-        icon: L.divIcon({
-          className: "waypoint " + (tag ? "endpoint" : ""),
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-          html:
-            "<i></i>" +
-            (tag
-              ? '<span class="' +
-                (isStart ? "start" : "finish") +
-                '">' +
-                tag +
-                "</span>"
-              : ""),
-        }),
+    for (const [index, s] of r.segments.entries()) {
+      const circuit = index < loopSize(r);
+      const pending = s.status !== "ready";
+      const exit = props.preview && r.closed && !circuit;
+      L.polyline(s.line, {
+        color: pending ? "#684331" : exit ? "#457783" : "#923726",
+        opacity: pending ? 1 : exit ? 0.92 : circuit ? 0.79 : 0.49,
+        weight: 5,
+        interactive: false,
+        dashArray: pending ? "5 8" : exit ? "8 4" : undefined,
       }).addTo(group);
-      if (props.preview) return;
-      marker.on("dragend", () => {
-        const v = marker.getLatLng();
-        latest.current.onMove?.(i, [v.lat, v.lng]);
-      });
-      const box = document.createElement("div");
-      box.className = "point-popup";
-      const label = document.createElement("strong");
-      label.textContent = "Waypoint " + (i + 1);
-      const btn = document.createElement("button");
-      btn.textContent = "Remove point";
-      btn.onclick = () => latest.current.onRemove?.(i);
-      const revisit = document.createElement("button");
-      revisit.textContent = "Visit again";
-      revisit.onclick = () => {
-        marker.closePopup();
-        latest.current.onAdd?.(p);
-      };
-      box.append(label);
-      const finish = r.points[r.points.length - 1];
-      if (
-        (!r.closed || hasOnward) &&
-        i < r.points.length - 1 &&
-        (p[0] !== finish[0] || p[1] !== finish[1])
-      ) {
-        const exit = document.createElement("button");
-        exit.textContent = "Exit here to finish";
-        exit.className = "exit-finish";
-        exit.onclick = () => {
+    }
+    const hasOnward = r.closed && loopSize(r) < r.points.length;
+    if (!props.runPins)
+      r.points.forEach((p, i) => {
+        const isStart = i === 0,
+          isEnd = i === r.points.length - 1 && (!r.closed || hasOnward);
+        const tag = isStart
+          ? hasOnward
+            ? "Start / loop exit"
+            : r.closed
+              ? "Start / finish"
+              : "Start"
+          : isEnd
+            ? "Finish"
+            : "";
+        const marker = L.marker(p, {
+          draggable: !props.preview,
+          interactive: !props.preview,
+          keyboard: !props.preview,
+          title: "Waypoint " + (i + 1) + (tag ? " · " + tag : ""),
+          alt: "Waypoint " + (i + 1),
+          autoPan: true,
+          zIndexOffset: tag ? 600 : 200,
+          icon: L.divIcon({
+            className: "waypoint " + (tag ? "endpoint" : ""),
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+            html:
+              "<i></i>" +
+              (tag
+                ? '<span class="' +
+                  (isStart ? "start" : "finish") +
+                  '">' +
+                  tag +
+                  "</span>"
+                : ""),
+          }),
+        }).addTo(group);
+        if (props.preview) return;
+        marker.on("dragend", () => {
+          const v = marker.getLatLng();
+          latest.current.onMove?.(i, [v.lat, v.lng]);
+        });
+        const box = document.createElement("div");
+        box.className = "point-popup";
+        const label = document.createElement("strong");
+        label.textContent = "Waypoint " + (i + 1);
+        const btn = document.createElement("button");
+        btn.textContent = "Remove point";
+        btn.onclick = () => latest.current.onRemove?.(i);
+        const revisit = document.createElement("button");
+        revisit.textContent = "Visit again";
+        revisit.onclick = () => {
           marker.closePopup();
-          latest.current.onExit?.(i);
+          latest.current.onAdd?.(p);
         };
-        const description = document.createElement("small");
-        description.textContent =
-          "Draw the final approach through this point with straight lines.";
-        box.append(exit, description);
-      }
-      box.append(revisit, btn);
-      marker.bindPopup(box);
-    });
+        box.append(label);
+        const finish = r.points[r.points.length - 1];
+        if (
+          (!r.closed || hasOnward) &&
+          i < r.points.length - 1 &&
+          (p[0] !== finish[0] || p[1] !== finish[1])
+        ) {
+          const exit = document.createElement("button");
+          exit.textContent = "Exit here to finish";
+          exit.className = "exit-finish";
+          exit.onclick = () => {
+            marker.closePopup();
+            latest.current.onExit?.(i);
+          };
+          const description = document.createElement("small");
+          description.textContent =
+            "Draw the final approach through this point with straight lines.";
+          box.append(exit, description);
+        }
+        box.append(revisit, btn);
+        marker.bindPopup(box);
+      });
     return () => {
       group.remove();
     };
   }, [props.route.points, props.route.segments, props.route.closed, ready]);
+  useEffect(() => {
+    if (!ready || !map.current || !props.runPins) return;
+    const pins = props.runPins,
+      group = L.layerGroup().addTo(map.current);
+    const same =
+      Math.abs(pins.start[0] - pins.finish[0]) +
+        Math.abs(pins.start[1] - pins.finish[1]) <
+      1e-7;
+    const pin = (p: Point, label: string, content: string, order: number) =>
+      L.marker(p, {
+        interactive: false,
+        keyboard: false,
+        title: label,
+        alt: label,
+        zIndexOffset: order,
+        icon: L.divIcon({
+          className: "run-map-pin",
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
+          html: content,
+        }),
+      }).addTo(group);
+    if (!same) pin(pins.start, "Start", "<i></i><b>Start</b>", 500);
+    pin(
+      pins.finish,
+      "Target finish",
+      "<i></i><b>" + (same ? "Start / finish" : "Finish") + "</b>",
+      600,
+    );
+    pin(
+      pins.direction,
+      "Running direction",
+      '<span style="transform: rotate(' + pins.angle + 'deg)">↑</span>',
+      700,
+    );
+    if (pins.confirmed)
+      pin(
+        pins.confirmed,
+        "Last confirmed point",
+        '<i class="confirmed-dot"></i>',
+        800,
+      );
+    return () => {
+      group.remove();
+    };
+  }, [props.runPins, ready]);
   function locate() {
     if (!navigator.geolocation) {
       props.notice?.(
@@ -413,7 +478,8 @@ export default function RouteMap(props: Props) {
         </div>
       )}
       <div className="map-bottom">
-        {ready &&
+        {!props.runPins &&
+        ready &&
         map.current &&
         props.route.distance > 0 &&
         props.route.segments.every((s) => s.status === "ready") ? (

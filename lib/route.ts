@@ -13,6 +13,7 @@ export type Route = {
   segments: Segment[];
   mode: Mode;
   closed: boolean;
+  measuredLapMeters?: number;
   loopSize?: number; // Number of waypoints in the repeated circuit, before its continuation.
   laps: number;
   distance: number;
