@@ -1,4 +1,5 @@
 "use client";
+import ShareRun from "./share-run";
 import PocketMode from "./pocket-mode";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +13,7 @@ import {
   Play,
   Route as RouteIcon,
   Timer,
+  Share2,
 } from "lucide-react";
 import { display, type Route } from "../lib/route";
 import {
@@ -100,6 +102,28 @@ function Result({
   unit: Props["unit"];
   back: () => void;
 }) {
+  const [sharing, setSharing] = useState(false);
+  const stats = useMemo(
+    () => [
+      { label: "Distance", value: display(confirmed(s), unit) + " " + unit },
+      { label: "Time", value: clock(s.banked) },
+      { label: "Pace", value: pace(s.averagePace, unit) },
+      ...(s.lapMeters
+        ? [{ label: "Laps", value: String(s.lapSplits.length) }]
+        : []),
+    ],
+    [s, unit],
+  );
+  const splits = useMemo(
+    () =>
+      (s.lapSplits.length ? s.lapSplits : s.kmSplits)
+        .slice(-4)
+        .map((split) => ({
+          label: (s.lapSplits.length ? "Lap " : "Km ") + split.number,
+          value: clock(split.duration),
+        })),
+    [s],
+  );
   return (
     <section className="run-panel result">
       <div className="eyebrow">
@@ -118,6 +142,17 @@ function Result({
         <Metric label="Average pace" value={pace(s.averagePace, unit)} />
         <Metric label="Full laps" value={String(s.lapSplits.length)} />
       </div>
+      <button className="save-btn" onClick={() => setSharing(true)}>
+        <Share2 /> Share run
+      </button>
+      {sharing && (
+        <ShareRun
+          run={s}
+          stats={stats}
+          splits={splits}
+          close={() => setSharing(false)}
+        />
+      )}
       {(["lapSplits", "kmSplits"] as const).map((key) => (
         <section key={key}>
           <h3>{key === "lapSplits" ? "Lap splits" : "Kilometre splits"}</h3>
@@ -144,7 +179,7 @@ function Result({
         Map-traced distances are estimates. Split times between GPS fixes are
         interpolated.
       </p>
-      <button className="save-btn" onClick={back}>
+      <button className="minor-action w-full" onClick={back}>
         Back to run setup
       </button>
     </section>

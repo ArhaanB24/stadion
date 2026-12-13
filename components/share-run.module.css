@@ -1,0 +1,232 @@
+dialog.editor {
+  width: min(860px, 96vw);
+  max-width: none;
+  height: min(760px, 94dvh);
+  max-height: none;
+  background: #232224;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.editor[open] {
+  display: flex;
+  flex-direction: column;
+}
+.editor header,
+.editor footer,
+.format,
+.palette,
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.editor header,
+.editor footer {
+  padding: 8px 20px;
+  justify-content: space-between;
+  border-bottom: 1px solid #403b3b;
+}
+.editor header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.editor button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.editor footer {
+  border-top: 1px solid #403b3b;
+  padding: 14px 20px;
+}
+.editor footer button,
+.upload {
+  flex: 1;
+  border: 1px solid #65534a;
+}
+.editor footer button:last-child {
+  background: var(--primary);
+  border-color: #bd6c57;
+  color: white;
+}
+.editor button:disabled {
+  opacity: 0.6;
+}
+.body {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: 100%;
+}
+.stage {
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+  background: repeating-conic-gradient(#171618 0 25%, #1d1c1e 0 50%) 0/24px 24px;
+}
+.stage canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  box-shadow: 0 5px 22px #0005;
+}
+.movable {
+  cursor: grab;
+  touch-action: none;
+}
+.movable:active {
+  cursor: grabbing;
+}
+.options {
+  padding: 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.choices {
+  display: flex;
+  border: 1px solid #514943;
+  border-radius: 10px;
+  padding: 3px;
+  background: #1d1c1e;
+}
+.choices button {
+  flex: 1;
+  font-size: 13px;
+}
+.choices [aria-pressed="true"] {
+  background: #51362f;
+  color: #ffc6ac;
+  box-shadow: inset 0 0 0 1px #955f4f;
+}
+.editor label,
+.editor legend,
+.palette {
+  font-size: 14px;
+  color: #efe8e3;
+  font-weight: 600;
+}
+.editor fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0 0 10px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 4px;
+}
+.fields label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.editor input {
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.fields input {
+  width: 19px;
+  height: 19px;
+}
+.format {
+  margin: 12px 0;
+  justify-content: space-between;
+}
+.format select {
+  max-width: 75%;
+  padding: 0 8px;
+  min-height: 44px;
+  background: #1e1d1e;
+  border: 1px solid #554842;
+  border-radius: 8px;
+}
+.palette {
+  border-top: 1px solid #423e3e;
+  gap: 1px;
+  min-height: 54px;
+}
+.palette button:first-child {
+  margin-left: auto;
+}
+.palette span {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #ffffff50;
+}
+.palette [aria-pressed="true"] span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.upload {
+  width: 100%;
+  margin-top: 12px;
+  color: #ffb99a;
+}
+.zoom input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+.editor p {
+  margin: 6px 0;
+  color: #c1b8b2;
+  font-size: 13px;
+}
+.editor p[role="alert"] {
+  padding: 0 18px;
+  color: #ffb49d;
+}
+.editor :focus-visible {
+  outline: 2px solid #f6a78a;
+  outline-offset: 2px;
+}
+@media (max-width: 740px) {
+  dialog.editor {
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .body {
+    grid-template-columns: 100%;
+    grid-template-rows: min(40dvh, 400px) 1fr;
+  }
+  .stage {
+    padding: 12px;
+  }
+  .options {
+    padding: 12px 16px;
+  }
+  .editor header {
+    padding: 4px 16px;
+  }
+  .editor footer {
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .body {
+    grid-template-columns: 1fr min(60%, 360px);
+    grid-template-rows: 100%;
+  }
+}
+
+.stage[data-light="true"] {
+  background: repeating-conic-gradient(#ddd 0 25%, #eee 0 50%) 0 / 24px 24px;
+}

@@ -80,6 +80,12 @@ Choose a saved route or **Draw a route** and use **Save for run** to return to s
 
 **Pause** excludes time until **Resume**. **End run** saves a partial result. Run history and active checkpoints live in browser storage under `stadion.runs.v1`. Live fixes stay in memory. A reload returns to mode selection. **Resume run** restores the active session and clock, including time away unless manually paused.
 
+### Sharing a run
+
+Select **Share run** on the result screen or reopen a run from history. Choose Circuit for the latest four lap splits (kilometre splits on open runs), Minimal for large stats, Photo to add and position a local image, or Sticker for a transparent PNG. Drag or use arrow keys to reposition a zoomed photo. Choose Story (1080 × 1920), Feed (1080 × 1350) or Square (1080 × 1080).
+
+Uncheck **Route** to hide the outline. The card uses confirmed progress and the run date, and omits the route name and map labels. Review your photo for identifying details. Stadion creates the PNG locally and does not save your photo with the run. Use **Share** where file sharing is supported or **Download PNG** to save a copy.
+
 ### Pocket Mode
 
 During an active run, tap **Pocket Mode**. The dark screen blocks accidental taps while showing elapsed time, confirmed distance and GPS status. Hold the unlock button for 1.5 seconds and release to return to the controls. Unlocking keeps the run going. Finishing exits Pocket Mode automatically.

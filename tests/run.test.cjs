@@ -242,3 +242,25 @@ test("a saved loop with an exit confirms the full circuit before its onward leg"
   assert.equal(s.lapSplits.length, 1);
   assert.equal(confirmed(s), c.target);
 });
+
+const { confirmedTrace, photoSize } = require("../lib/run-card.ts");
+test("run cards exclude unconfirmed legs and collapse repeated laps", () => {
+  assert.equal(confirmedTrace(sim().s), null);
+  const partial = runTo(53, 4, 840);
+  assert.deepEqual(confirmedTrace(partial.s).lines, [
+    [origin, at(partial.c, 50)],
+  ]);
+  const lastLap = runTo(5000, 4);
+  assert.deepEqual(confirmedTrace(lastLap.s).finish, at(lastLap.c, 380));
+  const full = runTo(840, 4);
+  assert.equal(confirmedTrace(full.s).lines.flat().length, 5);
+});
+test("photo crops fill the whole export without distorting the photo", () => {
+  const landscape = { naturalWidth: 2400, naturalHeight: 1200 };
+  const portrait = { naturalWidth: 600, naturalHeight: 1200 };
+  assert.deepEqual(photoSize(landscape, 1920, 1), {
+    width: 3840,
+    height: 1920,
+  });
+  assert.deepEqual(photoSize(portrait, 1080, 2), { width: 2160, height: 4320 });
+});
