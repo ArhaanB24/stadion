@@ -260,6 +260,16 @@ export default function Page() {
     if (!r) return;
     setHistory((h) => [...h.slice(-39), r]);
     setDirty(true);
+    if (
+      r.measuredLapMeters &&
+      (loopSize(r) !== loopSize(next) ||
+        r.segments
+          .slice(0, loopSize(r))
+          .some((segment, i) => segment !== next.segments[i]))
+    ) {
+      next = { ...next, measuredLapMeters: undefined };
+      notice("Loop changed. Using the map estimate for lap length.");
+    }
     setRoute(measure(next));
   }
   function ask(m: Modal) {
@@ -446,6 +456,11 @@ export default function Page() {
           saved={saved}
           selected={runRoute}
           select={setRunRoute}
+          saveCopy={(copy) => {
+            setSaved((routes) => [copy, ...routes]);
+            setRunRoute(copy.id);
+            notice("Corrected copy saved and selected.");
+          }}
           draw={() =>
             guarded(() => {
               open(empty());

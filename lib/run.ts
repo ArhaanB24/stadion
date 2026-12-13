@@ -131,6 +131,7 @@ export function at(course: Course, d: number): Point {
     e.from[1] + (e.to[1] - e.from[1]) * t,
   ];
 }
+export const reminders = [500, 100] as const;
 export function nextGate(c: Course, last: number) {
   const next = (step: number) =>
     meters((Math.floor((last + EPS) / step) + 1) * step);
@@ -138,6 +139,11 @@ export function nextGate(c: Course, last: number) {
   return Math.min(
     next(25),
     next(1000),
+    ...reminders.map((remaining) => {
+      const gate = meters(c.target - remaining);
+      // Leave room for a reliable forward approach on short runs.
+      return gate >= 15 && gate > last + EPS ? gate : Infinity;
+    }),
     boundary <= c.loopEnd + EPS ? boundary : Infinity,
     c.target,
   );
@@ -244,7 +250,7 @@ function projection(p: Point, a: Point, b: Point) {
   return { t, raw, miss: Math.hypot(x - t * dx, y - t * dy) };
 }
 function locate(c: Course, fix: Fix, reference: number): number | null {
-  const choices: { s: number; miss: number }[] = [];
+  const choices: { s: number; miss: number; edge: Edge }[] = [];
   const project = (part: Section, isLoop: boolean) => {
     for (const e of part.edges) {
       const { t, miss } = projection(fix.p, e.from, e.to);
@@ -261,22 +267,44 @@ function locate(c: Course, fix: Fix, reference: number): number | null {
         s += c.loopEnd;
         if (c.loopEnd && reference < c.loopEnd - 25) continue;
       }
-      choices.push({ s, miss });
+      choices.push({ s, miss, edge: e });
     }
   };
   project(c.loop, true);
   project(c.tail, false);
-  choices.sort((a, b) => a.miss - b.miss);
+  choices.sort(
+    (a, b) =>
+      meters(a.miss) - meters(b.miss) ||
+      Math.abs(a.s - reference) - Math.abs(b.s - reference),
+  );
   const best = choices[0];
-  if (
-    !best ||
-    choices.some(
-      (v) =>
-        v.miss <= best.miss + Math.max(2, fix.accuracy) &&
-        Math.abs(v.s - best.s) > Math.max(10, 2 * fix.accuracy),
+  if (!best) return null;
+  // Identical streets traversed in opposite directions share a projection.
+  // Stay on the current traversal. Distinct parallel streets and unrelated
+  // intersections must still hold progress until the next unambiguous fix.
+  const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1];
+  const retraced = choices.some(
+    (v) =>
+      Math.abs(v.s - best.s) > 10 &&
+      same(v.edge.from, best.edge.to) &&
+      same(v.edge.to, best.edge.from),
+  );
+  for (const v of choices) {
+    if (
+      v.miss > best.miss + Math.max(2, fix.accuracy) ||
+      Math.abs(v.s - best.s) <= Math.max(10, 2 * fix.accuracy)
     )
-  )
+      continue;
+    if (
+      retraced &&
+      (same(v.edge.from, best.edge.to) ||
+        same(v.edge.to, best.edge.from) ||
+        same(v.edge.from, best.edge.from) ||
+        same(v.edge.to, best.edge.to))
+    )
+      continue;
     return null;
+  }
   return best.s;
 }
 function signedGate(c: Course, d: number, p: Point) {
@@ -362,23 +390,30 @@ export function trackFix(
   let gate = nextGate(c, last);
   while (gate <= station + EPS && gate > last) {
     const samples = memory.samples;
-    const side = signedGate(c, gate, fix.p);
-    // A reliable approach and a straddling pair are both required. This allows
-    // slow runners to accumulate direction evidence across several close fixes.
-    const approach = samples.some(
-      (old) =>
-        old.station < gate &&
-        signedGate(c, gate, old.p) < -Math.max(3, old.accuracy + fix.accuracy),
-    );
-    if (side < -0.03 || !approach || travel <= 0) break;
+    // Check approach distance along the verified path as a bend just before
+    // the line can put the entire incoming leg parallel to the crossing gate.
+    const approach = samples.some((old) => {
+      const margin = Math.max(3, old.accuracy + fix.accuracy);
+      return gate - old.station > margin && length([old.p, fix.p]) > margin;
+    });
+    if (!approach || travel <= 0) break;
     const pre = [...samples]
       .reverse()
-      .find(
-        (f) => f.t < fix.t && f.station < gate && signedGate(c, gate, f.p) < 0,
-      );
+      .find((f) => f.t < fix.t && f.station < gate - EPS);
     if (!pre) break;
+    // Retain the physical finish gate for fixes beyond a clamped endpoint.
+    const side = signedGate(c, gate, fix.p);
     const back = signedGate(c, gate, pre.p);
-    const fraction = Math.min(1, Math.max(0, -back / (side - back)));
+    if (gate === c.target && side < -0.03) break;
+    const fraction =
+      Math.abs(station - gate) < EPS && Math.abs(side) < EPS
+        ? 1
+        : gate === c.target && back < 0 && side >= 0
+          ? -back / (side - back)
+          : Math.min(
+              1,
+              Math.max(0, (gate - pre.station) / (station - pre.station)),
+            );
     const time = pre.t + fraction * (fix.t - pre.t);
     const lap =
       c.loop.distance > 0 &&

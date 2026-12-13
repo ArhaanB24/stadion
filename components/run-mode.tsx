@@ -1,4 +1,5 @@
 "use client";
+import { useRunVoice } from "./run-voice";
 import ShareRun from "./share-run";
 import PocketMode from "./pocket-mode";
 import dynamic from "next/dynamic";
@@ -15,7 +16,14 @@ import {
   Timer,
   Share2,
 } from "lucide-react";
-import { display, type Route } from "../lib/route";
+import {
+  display,
+  distances,
+  measure,
+  trimLapOvershoot,
+  uid,
+  type Route,
+} from "../lib/route";
 import {
   at,
   confirmed,
@@ -40,6 +48,7 @@ type Props = {
   saved: Route[];
   selected: string;
   select: (id: string) => void;
+  saveCopy: (route: Route) => void;
   draw: () => void;
   home: () => void;
   unit: "km" | "mi";
@@ -185,10 +194,85 @@ function Result({
     </section>
   );
 }
+function LapSettings({
+  route,
+  save,
+}: {
+  route: Route;
+  save: (r: Route) => void;
+}) {
+  const trimmed = useMemo(() => trimLapOvershoot(route), [route]);
+  const [trim, setTrim] = useState(!!trimmed);
+  const [value, setValue] = useState(route.measuredLapMeters?.toString() ?? "");
+  const selected = trim && trimmed ? trimmed : route;
+  const estimate = distances({ ...selected, measuredLapMeters: undefined }).lap;
+  const measured = value ? Number(value) : undefined;
+  const changed = selected !== route || measured !== route.measuredLapMeters;
+  return (
+    <details className="lap-settings">
+      <summary>
+        {trimmed ? "Lap doubles back · Review lap" : "Adjust lap length"}
+      </summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!changed) return;
+          const suffix = " · " + Math.round(measured ?? estimate) + " m";
+          save(
+            measure({
+              ...selected,
+              id: uid(),
+              name: route.name.slice(0, 80 - suffix.length) + suffix,
+              edited: new Date().toISOString(),
+              measuredLapMeters: measured,
+            }),
+          );
+        }}
+      >
+        {trimmed && (
+          <label className="lap-trim">
+            <input
+              type="checkbox"
+              checked={trim}
+              onChange={(e) => setTrim(e.target.checked)}
+            />
+            Remove the extra{" "}
+            {Math.round((route.distance - trimmed.distance) / route.laps)} m
+            past the start and back each lap
+          </label>
+        )}
+        <label className="run-label">
+          Measured lap length (m)
+          <input
+            type="number"
+            min="1"
+            max="1000000"
+            step="0.001"
+            inputMode="decimal"
+            placeholder={"Map estimate · " + Math.round(estimate) + " m"}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </label>
+        <small>
+          Leave blank to use the map estimate. The exit stays unchanged.
+        </small>
+        <button
+          type="submit"
+          className="minor-action w-full"
+          disabled={!changed}
+        >
+          Save corrected copy
+        </button>
+      </form>
+    </details>
+  );
+}
 export default function RunMode({
   saved,
   selected,
   select,
+  saveCopy,
   draw,
   home,
   unit,
@@ -196,6 +280,7 @@ export default function RunMode({
   update,
   issue,
 }: Props) {
+  const { announce, stop, controls } = useRunVoice();
   const active = book.active,
     [resultId, setResultId] = useState(""),
     result = book.history.find((s) => s.id === resultId);
@@ -218,6 +303,7 @@ export default function RunMode({
     [message, setMessage] = useState(""),
     [retry, setRetry] = useState(0),
     [endConfirm, setEndConfirm] = useState(false);
+  const [position, setPosition] = useState<GeolocationPosition | null>(null);
   const audio = useRef<AudioContext | null>(null),
     lastSignal = useRef(0),
     live = useRef(active);
@@ -303,7 +389,10 @@ export default function RunMode({
     return () => clearInterval(timer);
   }, [active?.id]);
   useEffect(() => {
-    if (active?.state !== "running" || !runCourse) return;
+    if (active?.state !== "running" || !runCourse) {
+      setPosition(null);
+      return;
+    }
     const id = active.id;
     const evidence = freshEvidence();
     lastSignal.current = Date.now();
@@ -328,6 +417,8 @@ export default function RunMode({
           pos.timestamp > Date.now() + 1000
         )
           return;
+        if (pos.timestamp <= evidence.lastTime) return;
+        setPosition(pos);
         const res = trackFix(s, runCourse!, evidence, {
           p: [pos.coords.latitude, pos.coords.longitude],
           accuracy: pos.coords.accuracy,
@@ -353,6 +444,7 @@ export default function RunMode({
         });
         if (stored) {
           live.current = next;
+          announce(s, next);
           if (next.state === "finished") {
             setResultId(id);
             cue();
@@ -361,6 +453,7 @@ export default function RunMode({
       },
       (err) => {
         reset();
+        if (err.code === 1) setPosition(null);
         setMessage(
           err.code === 1
             ? "Location permission denied. Enable location and retry."
@@ -375,7 +468,15 @@ export default function RunMode({
       document.removeEventListener("visibilitychange", reset);
       evidence.samples = [];
     };
-  }, [active?.id, active?.state, active?.since, runCourse, retry, update]);
+  }, [
+    active?.id,
+    active?.state,
+    active?.since,
+    runCourse,
+    retry,
+    update,
+    announce,
+  ]);
   function changeKind(k: Goal["kind"]) {
     setKind(k);
     setAmount(
@@ -395,6 +496,7 @@ export default function RunMode({
   }
   function start() {
     if (!route || !valid) return;
+    stop();
     prepareAudio();
     const s = startRun(route, goal, Date.now());
     setEndConfirm(false);
@@ -403,6 +505,7 @@ export default function RunMode({
   }
   function toggle() {
     if (!active) return;
+    stop();
     prepareAudio();
     const t = Date.now();
     update((b) =>
@@ -420,6 +523,7 @@ export default function RunMode({
   }
   function end() {
     if (!active) return;
+    stop();
     const id = active.id;
     update((b) =>
       b.active?.id === id
@@ -557,6 +661,7 @@ export default function RunMode({
                     End run
                   </button>
                 </div>
+                {controls}
                 {endConfirm && (
                   <div className="end-confirm">
                     <p>End this run and save confirmed progress?</p>
@@ -672,7 +777,11 @@ export default function RunMode({
                                 Math.round(course.tail.distance) +
                                 " m exit"
                               : ""}{" "}
-                            · {Math.round(lap)} m per lap
+                            · {Math.round(lap)} m per lap (
+                            {route.measuredLapMeters
+                              ? "measured"
+                              : "map estimate"}
+                            )
                           </span>
                         )}
                       </div>
@@ -685,6 +794,18 @@ export default function RunMode({
                         .
                       </p>
                     )}
+                    {route.closed && (
+                      <LapSettings
+                        key={route.id}
+                        route={route}
+                        save={(copy) => {
+                          saveCopy(copy);
+                          setKind("planned");
+                          setAmount("");
+                        }}
+                      />
+                    )}
+                    {controls}
                     <button
                       className="save-btn"
                       disabled={!valid}
@@ -729,6 +850,15 @@ export default function RunMode({
               unit={unit}
               fit={1}
               runPins={pins}
+              runLocation={
+                active?.state === "paused"
+                  ? undefined
+                  : {
+                      setup: !active,
+                      position,
+                      retry: () => setRetry((x) => x + 1),
+                    }
+              }
             />
           )}
         </div>

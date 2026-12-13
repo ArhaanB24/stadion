@@ -58,11 +58,18 @@ export function distances(r: Route) {
     if (i < size) lap += length(s.line);
     else onward += length(s.line);
   });
-  return { lap, onward };
+  return {
+    lap: lap && r.measuredLapMeters ? r.measuredLapMeters : lap,
+    onward,
+  };
 }
 export function measure(r: Route): Route {
   const { lap, onward } = distances(r);
-  return { ...r, distance: lap * r.laps + onward };
+  return {
+    ...r,
+    measuredLapMeters: r.closed ? r.measuredLapMeters : undefined,
+    distance: lap * r.laps + onward,
+  };
 }
 export function makeSegment(a: Point, b: Point, mode: Mode): Segment {
   return {
@@ -160,4 +167,47 @@ export function unrepeat(r: Route): Route {
 }
 export function display(m: number, u: "km" | "mi") {
   return (m / (u === "km" ? 1000 : 1609.344)).toFixed(2);
+}
+
+// Offer to trim only when the last leg passes the start, reaches waypoint
+// two again and then retraces the opening edge. Out-and-backs can be intentional.
+export function trimLapOvershoot(r: Route): Route | null {
+  const n = loopSize(r);
+  if (n < 4) return null;
+  const first = r.segments[0].line,
+    back = r.segments[n - 1].line;
+  const approach = r.segments[n - 2],
+    line = approach.line;
+  if (
+    first.length !== 2 ||
+    back.length !== 2 ||
+    line.length < 2 ||
+    length(first) < 5 ||
+    length([first[0], back[1]]) > 1 ||
+    length([first[1], back[0]]) > 1 ||
+    length([line.at(-1)!, back[0]]) > 1
+  )
+    return null;
+  const from = line.at(-2)!,
+    start = first[0];
+  const a = length([from, start]),
+    b = length([start, back[0]]),
+    c = length([from, back[0]]);
+  // Cross-track distance to the final straight edge, by Heron's formula.
+  if (a < 1 || c <= Math.max(a, b)) return null;
+  const s = (a + b + c) / 2;
+  if ((2 * Math.sqrt(Math.max(0, s * (s - a) * (s - b) * (s - c)))) / c > 2)
+    return null;
+  const closing = {
+    ...approach,
+    key: uid(),
+    line: [...line.slice(0, -1), start],
+  };
+  return measure({
+    ...r,
+    loopSize: n - 1,
+    measuredLapMeters: undefined,
+    points: [...r.points.slice(0, n - 1), ...r.points.slice(n)],
+    segments: [...r.segments.slice(0, n - 2), closing, ...r.segments.slice(n)],
+  });
 }

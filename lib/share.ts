@@ -23,6 +23,7 @@ export async function shareLink(route: Route) {
     mode: route.mode,
     loop: loopSize(route),
     laps: route.laps,
+    measuredLapMeters: route.measuredLapMeters,
     segments: route.segments.map(({ mode, line }) => [mode, line]),
   });
   const blob = new Blob([data]);
@@ -104,6 +105,11 @@ export async function readShare(hash: string): Promise<Route> {
     d.loop < 0 ||
     (d.loop > 0 && d.loop < 3) ||
     d.loop > d.points.length ||
+    (d.measuredLapMeters !== undefined &&
+      (!d.loop ||
+        !Number.isFinite(d.measuredLapMeters) ||
+        d.measuredLapMeters < 1 ||
+        d.measuredLapMeters > 1000000)) ||
     !Number.isInteger(d.laps) ||
     d.laps < 1 ||
     d.laps > 9999 ||
@@ -132,6 +138,7 @@ export async function readShare(hash: string): Promise<Route> {
     closed: d.loop > 0,
     loopSize: d.loop || undefined,
     laps: d.laps,
+    measuredLapMeters: d.measuredLapMeters,
     segments,
   });
 }

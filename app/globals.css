@@ -1738,7 +1738,7 @@ dialog.shared-preview {
   font: bold 16px Arial;
 }
 .run-map-pin .confirmed-dot {
-  background: #89c8d2;
+  background: #ffbf68;
   width: 9px;
   height: 9px;
 }
@@ -1913,3 +1913,74 @@ dialog.pocket {
   .pocket strong, .pocket p[aria-live], .pocket button { margin-top: 4px; }
   .pocket strong { font-size: 32px; }
 }
+
+.run-voice {
+  margin: 12px 0;
+  border-block: 1px solid #48413d;
+  padding: 8px 0;
+}
+.run-voice > div,
+.run-voice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.run-voice > div { justify-content: space-between; }
+.run-voice label { cursor: pointer; font-weight: 600; }
+.run-voice input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.run-voice small { display: block; margin: 4px 0; }
+
+.map-canvas .run-location-dot {
+  border-radius: 50%;
+  background: #2585ff;
+  border: 3px solid white;
+  box-shadow: 0 0 0 6px #2585ff40, 0 2px 8px #0009;
+}
+.run-locate {
+  align-items: center;
+  justify-content: flex-start;
+}
+.run-locate > span {
+  background: #252527ed;
+  color: #f7f3ef;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.run-locate > span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: #479cff;
+}
+
+.map-canvas .run-location-dot.stale {
+  background: #314b67;
+  border-color: #82bcff;
+  box-shadow: 0 0 0 2px #1c2e46;
+}
+
+.lap-settings {
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid #574940;
+  border-radius: 8px;
+}
+.lap-settings summary {
+  cursor: pointer;
+  color: #f1b49b;
+  font-weight: 600;
+  padding: 13px 0;
+}
+.lap-settings button { margin: 10px 0; }
+.lap-trim { display: flex; gap: 10px; align-items: center; }
+.lap-trim input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }

@@ -16,6 +16,7 @@ import {
   X,
   MapPin,
 } from "lucide-react";
+import RunLocation, { type RunLocationProps } from "./run-location";
 import Playback from "./playback";
 import { StreetMap } from "./basemap";
 import type { Point, Route } from "../lib/route";
@@ -26,6 +27,7 @@ type Props = {
   route: Route;
   fit: number;
   preview?: boolean;
+  runLocation?: RunLocationProps;
   runPins?: {
     start: Point;
     finish: Point;
@@ -392,6 +394,9 @@ export default function RouteMap(props: Props) {
       aria-label="Interactive route map"
     >
       <div ref={host} className="map-canvas" />
+      {ready && map.current && props.runLocation && (
+        <RunLocation map={map.current} {...props.runLocation} />
+      )}
       {!props.preview && (
         <div className="map-top">
           <div className="search-wrap">

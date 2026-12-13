@@ -264,3 +264,110 @@ test("photo crops fill the whole export without distorting the photo", () => {
   });
   assert.deepEqual(photoSize(portrait, 1080, 2), { width: 2160, height: 4320 });
 });
+
+const { announcement } = require("../lib/run-voice.ts");
+function spokenRun(target) {
+  const run = sim(route(), target);
+  const spoken = [];
+  for (let d = 0; d <= target; d += 2) {
+    const before = run.s;
+    run.step(d, 1000 + 250 * d);
+    const text = announcement(before, run.s);
+    if (text) spoken.push([confirmed(run.s), text]);
+  }
+  return spoken;
+}
+test("voice combines concurrent split and reminder and stays silent at laps", () => {
+  assert.deepEqual(spokenRun(1500), [
+    [
+      1000,
+      "1 kilometer complete. Last kilometer in 4 minutes 10 seconds. 500 meters remaining.",
+    ],
+    [1400, "100 meters remaining."],
+    [1500, "Run complete. 1 kilometer 500 meters in 6 minutes 15 seconds."],
+  ]);
+});
+test("finish includes the final split once, with no replay after restore", () => {
+  const run = runTo(2000, 4);
+  const before = {
+    ...run.s,
+    state: "running",
+    checks: run.s.checks.slice(0, -1),
+  };
+  assert.equal(
+    announcement(before, run.s),
+    "Run complete. 2 kilometers in 8 minutes 20 seconds. Last kilometer in 4 minutes 10 seconds.",
+  );
+  assert.equal(announcement(run.s, structuredClone(run.s)), "");
+  assert.equal(
+    announcement(before, resumeRun(pauseRun(before, 10000), 15000)),
+    "",
+  );
+});
+test("non-round goals have exact remaining gates, short runs skip early reminders", () => {
+  assert.deepEqual(
+    spokenRun(840).map(([d]) => d),
+    [340, 740, 840],
+  );
+  assert.deepEqual(spokenRun(102), [
+    [102, "Run complete. 102 meters in 26 seconds."],
+  ]);
+});
+
+test("lap correction preserves the exit and measured distance across sharing", async () => {
+  const { trimLapOvershoot, distances } = require("../lib/route.ts");
+  const { shareLink, readShare } = require("../lib/share.ts");
+  const { playbackPath } = require("../lib/playback.ts");
+  const original = route([
+    [0, 0],
+    [0, 60],
+    [80, 60],
+    [80, -60],
+    [0, -60],
+    [0, 60],
+  ]);
+  original.measuredLapMeters = undefined;
+  original.loopSize = 6;
+  original.laps = 4;
+  original.points.push(point(0, 60));
+  original.segments.push(makeSegment(origin, point(0, 60), "manual"));
+  const trimmed = trimLapOvershoot(measure(original));
+  assert.equal(trimmed.loopSize, 5);
+  assert.equal(trimmed.segments.at(-1), original.segments.at(-1));
+  assert.equal(Math.round(distances(trimmed).lap), 400);
+  assert.equal(trimLapOvershoot(trimmed), null);
+  const copy = measure({ ...trimmed, measuredLapMeters: 443 });
+  global.location = { pathname: "/", origin: "http://localhost" };
+  try {
+    const shared = await readShare(new URL(await shareLink(copy)).hash);
+    assert.equal(Math.round(shared.distance), 1832);
+    assert.equal(playbackPath(shared).loop.distance, 443);
+    assert.equal(
+      courseFor(shared, { kind: "planned", reverse: false }).loopEnd,
+      1772,
+    );
+  } finally {
+    delete global.location;
+  }
+});
+test("a corner before a gate and an exact return street allow ordered progress", () => {
+  const r = sim(
+    route(
+      [
+        [0, 0],
+        [23, 0],
+        [23, 60],
+        [83, 60],
+        [83, 120],
+        [23, 120],
+        [23, 60],
+        [23, 0],
+        [23, -50],
+      ],
+      false,
+    ),
+    420,
+  );
+  for (let d = 0; d <= 420; d += 2) r.step(d, 1000 + d * 250);
+  assert.equal(confirmed(r.s), 420);
+});

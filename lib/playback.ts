@@ -21,6 +21,14 @@ export function playbackPath(route: Route) {
       }
     }
   });
+  if (loop.distance && route.measuredLapMeters) {
+    const scale = route.measuredLapMeters / loop.distance;
+    for (const edge of loop.edges) {
+      edge.start *= scale;
+      edge.end *= scale;
+    }
+    loop.distance = route.measuredLapMeters;
+  }
   return {
     loop,
     onward,
