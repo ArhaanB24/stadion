@@ -136,7 +136,7 @@ test("nearby parallel lanes and a chord crossing an unmapped corner hold progres
   t.step(104, 8000);
   assert.equal(confirmed(t.s), 0);
 });
-test("gap and restore never bridge missing distance, manual pause excludes time", () => {
+test("single fixes after a gap or restore never bridge missing distance, manual pause excludes time", () => {
   const r = runTo(60, 3, 840),
     last = confirmed(r.s);
   assert.equal(last, 50);
@@ -404,7 +404,8 @@ test("short link uploads one route snapshot and reopening only reads it", async 
     assert.equal(url.origin, process.env.SUPABASE_URL);
     assert.equal(options.headers.apikey, "test-only");
     assert.equal(url.pathname, "/rest/v1/shared_routes");
-    const profile = options.method === "POST" ? "Content-Profile" : "Accept-Profile";
+    const profile =
+      options.method === "POST" ? "Content-Profile" : "Accept-Profile";
     assert.equal(options.headers[profile], "public");
     calls.push(options.method);
     if (options.method === "POST") {
@@ -446,4 +447,161 @@ test("invalid share payloads are rejected before storage", async () => {
   assert.equal((await post({ name: "Incomplete" })).status, 400);
   assert.equal((await post("x".repeat(2000001))).status, 413);
   assert.equal((await GET(new Request(endpoint + "?id=bad"))).status, 400);
+});
+
+test("forward recovery on lap three, including after a reload, fills ordered gates", () => {
+  const r = runTo(840, 3, 2100);
+  r.reset();
+  r.step(981, 328000);
+  assert.equal(confirmed(r.s), 840);
+  r.step(987, 330000);
+  assert.equal(confirmed(r.s), 987); // 2.35
+  assert.equal(r.s.checks.filter((c) => c.lap).length, 2);
+  assert(r.s.checks.at(-1).recovered);
+  for (let d = 990; d <= 1029; d += 3) r.step(d, 1000 + (d * 1000) / 3);
+  assert.equal(confirmed(r.s), 1025);
+  assert.equal(r.s.checks.filter((c) => c.km).length, 1);
+  r.step(1317, 440000);
+  r.step(1323, 442000);
+  assert.equal(confirmed(r.s), 1323); // 2.45 -> 3.15
+  assert.equal(r.s.checks.filter((c) => c.lap).length, 3);
+  const lap = r.s.checks.find((c) => c.meters === 1260);
+  assert(lap.recovered && lap.estimated);
+  assert(Math.abs(lap.elapsed - 420000) < 5);
+  for (let i = 1; i < r.s.checks.length; i++) {
+    assert(r.s.checks[i].time > r.s.checks[i - 1].time);
+    assert(r.s.checks[i].meters > r.s.checks[i - 1].meters);
+  }
+});
+
+test("even a very long interruption only wraps once and a single ping never suffices", () => {
+  const r = runTo(1029, 3, 4200);
+  r.step(1317, 3600000);
+  r.step(1323, 3600000);
+  r.step(1324, 3599999);
+  assert.equal(confirmed(r.s), 1025);
+  r.step(1323, 3602000);
+  assert.equal(confirmed(r.s), 1323);
+});
+
+test("short outage, reverse movement and reconnect jitter cannot manufacture a lap", () => {
+  const r = runTo(1029, 3, 2100);
+  r.fix(at(r.c, 1050), 345000, 50);
+  r.step(1317, 348000);
+  r.step(1323, 350000);
+  assert.equal(confirmed(r.s), 1025);
+  r.step(1323, 445000);
+  r.step(1317, 447000);
+  r.step(1310, 449000);
+  assert.equal(confirmed(r.s), 1025);
+  for (let i = 0; i < 12; i++)
+    r.fix(at(r.c, 1025 + (i % 2)), 550000 + i * 500, 4);
+  assert.equal(confirmed(r.s), 1025);
+});
+
+test("missed finish on a loop is timed between reliable positions and flagged", () => {
+  const r = runTo(690, 3, 840);
+  r.step(870, 291000);
+  assert.equal(r.s.state, "running");
+  r.step(876, 293000);
+  assert.equal(r.s.state, "finished");
+  assert.equal(confirmed(r.s), 840);
+  assert.equal(r.s.lapSplits.length, 2);
+  assert(r.s.lapSplits[1].estimated);
+  assert(Math.abs(r.s.banked - 280000) < 5);
+});
+
+test("open course recovery can interpolate a 100 m finish after a short aligned run-out", () => {
+  const r = sim(
+    route(
+      [
+        [0, 0],
+        [100, 0],
+      ],
+      false,
+    ),
+    100,
+  );
+  for (let d = 0; d <= 60; d += 3) r.step(d, 1000 + (d * 1000) / 3);
+  r.fix(point(120, 0), 41000);
+  r.fix(point(126, 0), 43000);
+  assert.equal(r.s.state, "finished");
+  assert(Math.abs(r.s.banked - 100000 / 3) < 5);
+  assert(r.s.checks.at(-1).recovered);
+});
+
+test("an ambiguous reconnect holds until GPS resolves the forward branch", () => {
+  const r = sim(
+    route(
+      [
+        [0, 0],
+        [100, 0],
+        [100, 60],
+        [50, 60],
+        [50, -60],
+      ],
+      false,
+    ),
+    310,
+  );
+  for (let d = 0; d <= 30; d += 3) r.step(d, 1000 + (d * 1000) / 3);
+  r.step(269, 91000);
+  r.step(271, 92500);
+  assert.equal(confirmed(r.s), 25);
+  r.step(278, 94000);
+  r.step(284, 96000);
+  assert.equal(confirmed(r.s), 284);
+});
+
+test("recovery across the last lap includes the exit once and preserves the kilometre split", () => {
+  const saved = route();
+  saved.loopSize = 4;
+  saved.laps = 2;
+  saved.points.push(point(-220, 0));
+  saved.segments.push(
+    makeSegment(saved.points[0], saved.points.at(-1), "manual"),
+  );
+  const plan = measure(saved),
+    goal = { kind: "planned", value: 0, reverse: false };
+  const c = courseFor(plan, goal),
+    memory = freshEvidence();
+  let s = startRun(plan, goal, 1000);
+  function step(d) {
+    s = trackFix(s, c, memory, {
+      p: at(c, d),
+      t: 1000 + (d * 1000) / 3,
+      accuracy: 1,
+    }).session;
+  }
+  for (let d = 0; d <= 750; d += 3) step(d);
+  const before = s;
+  step(1010);
+  step(1016);
+  assert.equal(confirmed(s), 1016);
+  assert.equal(s.checks.filter((check) => check.lap).length, 2);
+  assert(s.checks.find((check) => check.km).recovered);
+  assert.match(announcement(before, s), /GPS reconnected/);
+  for (let d = 1019; d < c.target; d += 3) step(d);
+  step(c.target);
+  assert.equal(s.state, "finished");
+  assert.equal(s.lapSplits.length, 2);
+  assert.equal(s.kmSplits.length, 1);
+  assert(s.kmSplits[0].estimated);
+});
+
+test("recovery on a reverse circuit holds for poor accuracy and never counts paused time", () => {
+  const r = sim(route(), 1260, true);
+  for (let d = 0; d <= 300; d += 3) r.step(d, 1000 + (d * 1000) / 3);
+  r.s = pauseRun(r.s, 102000);
+  r.s = resumeRun(r.s, 202000);
+  r.reset();
+  r.step(300, 202000);
+  r.fix(at(r.c, 450), 252000, 40);
+  r.step(456, 254000);
+  assert.equal(confirmed(r.s), 300);
+  r.step(462, 256000);
+  assert.equal(confirmed(r.s), 462);
+  const lap = r.s.checks.find((check) => check.lap);
+  assert(lap.estimated);
+  assert(Math.abs(lap.elapsed - 141000) < 10);
 });

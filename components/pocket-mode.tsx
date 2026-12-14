@@ -54,9 +54,16 @@ function useScreenLock() {
   return status;
 }
 
-type Stats = { distance: string; time: string; gps: string; issue: string };
+type Stats = {
+  recovered: boolean;
+  distance: string;
+  time: string;
+  gps: string;
+  issue: string;
+};
 
 function PocketScreen({
+  recovered,
   distance,
   time,
   gps,
@@ -110,7 +117,9 @@ function PocketScreen({
           <LockKeyhole size={18} /> Pocket Mode
         </h2>
         <strong>{time}</strong>
-        <span>{distance} confirmed</span>
+        <span>
+          {distance} {recovered ? "estimated" : "confirmed"}
+        </span>
         <p role="status">{gps}</p>
         {issue && <p role="alert">{issue}</p>}
         <p aria-live="polite">

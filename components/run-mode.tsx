@@ -27,6 +27,7 @@ import {
 import {
   at,
   confirmed,
+  hasRecovery,
   courseFor,
   elapsed,
   finishRun,
@@ -114,8 +115,17 @@ function Result({
   const [sharing, setSharing] = useState(false);
   const stats = useMemo(
     () => [
-      { label: "Distance", value: display(confirmed(s), unit) + " " + unit },
-      { label: "Time", value: clock(s.banked) },
+      {
+        label: hasRecovery(s) ? "Est. distance" : "Distance",
+        value: display(confirmed(s), unit) + " " + unit,
+      },
+      {
+        label:
+          s.state === "finished" && s.checks.at(-1)?.recovered
+            ? "Est. time"
+            : "Time",
+        value: clock(s.banked),
+      },
       { label: "Pace", value: pace(s.averagePace, unit) },
       ...(s.lapMeters
         ? [{ label: "Laps", value: String(s.lapSplits.length) }]
@@ -144,13 +154,26 @@ function Result({
       <p>{new Date(s.started).toLocaleString()}</p>
       <div className="stat-grid">
         <Metric
-          label="Confirmed distance"
+          label={hasRecovery(s) ? "Estimated distance" : "Confirmed distance"}
           value={display(confirmed(s), unit) + " " + unit}
         />
-        <Metric label="Elapsed" value={clock(s.banked)} />
+        <Metric
+          label={
+            s.checks.at(-1)?.recovered && s.state === "finished"
+              ? "Estimated finish time"
+              : "Elapsed"
+          }
+          value={clock(s.banked)}
+        />
         <Metric label="Average pace" value={pace(s.averagePace, unit)} />
         <Metric label="Full laps" value={String(s.lapSplits.length)} />
       </div>
+      {hasRecovery(s) && (
+        <p>
+          GPS gap filled from your position on the route. Recovered crossings
+          and their times are estimates.
+        </p>
+      )}
       <button className="save-btn" onClick={() => setSharing(true)}>
         <Share2 /> Share run
       </button>
@@ -387,7 +410,8 @@ export default function RunMode({
         : goal.value > 0 &&
           (route.closed || goal.value <= setupCourse.tail.distance + 0.00051)));
   const routeShown = active?.route ?? route,
-    progress = active ? confirmed(active) : undefined;
+    progress = active ? confirmed(active) : undefined,
+    recovered = !!active && hasRecovery(active);
   const preview = useMemo(
     () =>
       course && routeShown && (active || valid)
@@ -442,16 +466,16 @@ export default function RunMode({
     const id = active.id;
     const evidence = freshEvidence();
     lastSignal.current = Date.now();
-    setMessage("Waiting for GPS near the last confirmed point");
+    setMessage("Waiting for GPS and forward movement");
     if (!navigator.geolocation) {
       setMessage("Location unavailable. Elapsed time continues.");
       return;
     }
     function reset() {
       evidence.samples = [];
-      setMessage(
-        "Progress unconfirmed. Return near the last confirmed point to reconnect.",
-      );
+      evidence.reconnect = undefined;
+      evidence.interrupted = true;
+      setMessage("Waiting for GPS. Keep moving forward on the route.");
     }
     const watch = navigator.geolocation.watchPosition(
       (pos) => {
@@ -631,7 +655,11 @@ export default function RunMode({
                 </div>
                 <h1>{active.route.name}</h1>
                 <div className="run-hero">
-                  <small>Confirmed distance</small>
+                  <small>
+                    {recovered
+                      ? "Estimated distance · GPS gap"
+                      : "Confirmed distance"}
+                  </small>
                   <strong>
                     {display(progress!, unit)} <em>{unit}</em>
                   </strong>
@@ -680,6 +708,7 @@ export default function RunMode({
                 <p role="status">{gpsStatus}</p>
                 {active.state === "running" && !endConfirm && (
                   <PocketMode
+                    recovered={recovered}
                     distance={display(progress!, unit) + " " + unit}
                     time={clock(duration)}
                     gps={gpsStatus}
@@ -710,7 +739,7 @@ export default function RunMode({
                 {controls}
                 {endConfirm && (
                   <div className="end-confirm">
-                    <p>End this run and save confirmed progress?</p>
+                    <p>End this run and save progress?</p>
                     <button onClick={() => setEndConfirm(false)}>
                       Keep running
                     </button>
@@ -867,7 +896,7 @@ export default function RunMode({
             {(route || active) && (
               <p className="run-note">
                 <MapPin size={14} /> Map-traced distances are estimates. A
-                finish alert depends on detecting the target crossing.
+                finish alert depends on GPS and may arrive late after a gap.
               </p>
             )}
             {!active && book.history.length > 0 && (

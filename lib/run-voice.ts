@@ -32,6 +32,15 @@ export function announcement(before: Session, after: Session) {
   if (current <= previous || before.id !== after.id) return "";
   const finished = after.state === "finished";
   const phrases: string[] = [];
+  if (after.checks.at(-1)?.recovered) {
+    if (finished)
+      return "Run complete. Estimated time " + duration(after.banked) + ".";
+    return (
+      "GPS reconnected. About " +
+      distance(after.target - current) +
+      " remaining."
+    );
+  }
   if (finished) {
     phrases.push(
       "Run complete. " +

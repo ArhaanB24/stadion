@@ -87,7 +87,7 @@ If a lap goes past the start and retraces its opening segment, **Review lap** of
 
 **Start run** starts the clock immediately. Begin near the start marker. The app snapshots the plan and uses the stored measurement (including an optional measuredLapMeters value) or derives distance from the line. Map-traced distances are estimates. Checkpoints occur every 25 m, at lap and kilometre boundaries and at the target. The next gate requires an accurate forward approach. Repeated visits use separate cumulative distances. Recent pace uses up to five confirmed checkpoints. A finish cue depends on detecting the crossing and device support for vibration or audio.
 
-**Pause** excludes time until **Resume**. **End run** saves a partial result. Run history and active checkpoints live in browser storage under `stadion.runs.v1`. Live fixes stay in memory. A reload returns to mode selection. **Resume run** restores the active session and clock, including time away unless manually paused.
+**Pause** excludes time until **Resume**. **End run** saves a partial result. Run history and active checkpoints live in browser storage under `stadion.runs.v1`. Live fixes stay in memory. Reloading `/run` restores the active session and clock, including time away unless manually paused. From the mode picker, choose **Resume run**.
 
 ### Sharing a run
 
@@ -109,6 +109,8 @@ On HTTPS or localhost, Stadion requests a [screen wake lock](https://developer.m
 
 ### Screen locking and GPS gaps
 
-Keep the browser visible during a run. The [web geolocation specification](https://www.w3.org/TR/geolocation/#request-a-position) limits watch updates to visible, fully active documents. A screen lock or background tab can suspend fixes and delay or prevent an alert. Elapsed time uses timestamps and continues during weak GPS or locking. A visibility change, interruption or stale reading clears crossing evidence. Return near the last confirmed position (amber dot) and move forward to re-establish progress. The app does not credit a missed stretch from a later GPS fix.
+Keep the browser visible during a run. The [web geolocation specification](https://www.w3.org/TR/geolocation/#request-a-position) limits watch updates to visible, fully active documents. A screen lock or background tab can suspend fixes and delay or prevent an alert. Elapsed time uses timestamps and continues during weak GPS or locking. A visibility change, interruption or stale reading clears crossing evidence. Keep moving forward along the route. After a GPS gap, Stadion waits for accurate readings showing forward movement. It projects your location onto the saved route and infers at most one lap boundary. For example, moving from 45% of lap three to 15% of the circuit counts as 3.15 laps. It never guesses extra laps from pace. A long gap can therefore undercount distance. Shortcuts or backtracking can overstate it.
+
+A single ping, small backward drift, an implausibly fast jump or an ambiguous location cannot establish recovery. Until the route is clear, distance holds and the clock runs. Recovered progress is marked as estimated. Missed split and finish times assume constant speed between the last trusted position and the first reliable position after the gap. Finish alerts can arrive late or be missed entirely if you stop moving or leave the route before GPS returns.
 
 Simulated Chrome tests covered timed interruptions, manual pause, reload, confirmation recovery, finish and result persistence. Physical screen locking, outdoor GPS accuracy and actual device vibration or audio remain unverified.

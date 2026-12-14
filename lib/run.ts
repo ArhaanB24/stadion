@@ -21,6 +21,7 @@ export type Check = {
   lap: boolean;
   km: boolean;
   estimated: boolean;
+  recovered?: boolean;
 };
 export type Session = {
   id: string;
@@ -154,6 +155,9 @@ export function elapsed(s: Session, now: number) {
 export function confirmed(s: Session) {
   return s.checks.at(-1)?.meters ?? 0;
 }
+export function hasRecovery(s: Session) {
+  return s.checks.some((check) => check.recovered);
+}
 export function startRun(route: Route, goal: Goal, now: number): Session {
   const c = courseFor(route, goal);
   if (
@@ -231,7 +235,14 @@ export function recentPace(checks: Check[]) {
 }
 export type Fix = { p: Point; t: number; accuracy: number };
 type Sample = Fix & { station: number };
-export type Evidence = { lastTime: number; samples: Sample[] };
+type Anchor = Pick<Sample, "station" | "t">;
+export type Evidence = {
+  lastTime: number;
+  samples: Sample[];
+  anchor?: Anchor;
+  reconnect?: Sample;
+  interrupted?: boolean;
+};
 export const freshEvidence = (): Evidence => ({
   lastTime: -Infinity,
   samples: [],
@@ -249,15 +260,35 @@ function projection(p: Point, a: Point, b: Point) {
     t = Math.min(1, Math.max(0, raw));
   return { t, raw, miss: Math.hypot(x - t * dx, y - t * dy) };
 }
-function locate(c: Course, fix: Fix, reference: number): number | null {
+function locate(
+  c: Course,
+  fix: Fix,
+  reference: number,
+  recovering = false,
+): number | null {
   const choices: { s: number; miss: number; edge: Edge }[] = [];
   const project = (part: Section, isLoop: boolean) => {
     for (const e of part.edges) {
-      const { t, miss } = projection(fix.p, e.from, e.to);
+      let { t, raw, miss } = projection(fix.p, e.from, e.to);
+      // Allow a short, aligned run-out beyond an open finish during a gap.
+      if (
+        recovering &&
+        !isLoop &&
+        e === part.edges.at(-1) &&
+        raw > 1 &&
+        miss <= 50
+      ) {
+        const along = (raw - 1) * length([e.from, e.to]);
+        miss = Math.sqrt(Math.max(0, miss * miss - along * along));
+        t = raw;
+      }
       if (miss > Math.min(13, fix.accuracy + 4)) continue;
       let s = e.start + t * (e.end - e.start);
       if (isLoop) {
         s += Math.round((reference - s) / part.distance) * part.distance;
+        // Pick the first forward occurrence, never additional laps based on pace.
+        if (recovering && s < reference - Math.max(15, 2 * fix.accuracy))
+          s += part.distance;
         if (
           c.tail.edges.length &&
           (s > c.loopEnd + EPS || reference > c.loopEnd + EPS)
@@ -265,7 +296,11 @@ function locate(c: Course, fix: Fix, reference: number): number | null {
           continue;
       } else {
         s += c.loopEnd;
-        if (c.loopEnd && reference < c.loopEnd - 25) continue;
+        if (
+          c.loopEnd &&
+          reference < c.loopEnd - (recovering ? c.loop.distance : 25)
+        )
+          continue;
       }
       choices.push({ s, miss, edge: e });
     }
@@ -296,6 +331,7 @@ function locate(c: Course, fix: Fix, reference: number): number | null {
     )
       continue;
     if (
+      !recovering &&
       retraced &&
       (same(v.edge.from, best.edge.to) ||
         same(v.edge.to, best.edge.from) ||
@@ -315,8 +351,100 @@ function signedGate(c: Course, d: number, p: Point) {
     [dx, dy] = delta(before, after);
   return (x * dx + y * dy) / (Math.hypot(dx, dy) || 1);
 }
+const recoverySpeedLimit = 8; // m/s, used only to reject impossible jumps
 const hold =
-  "Progress unconfirmed. Return near the last confirmed point to reconnect.";
+  "Progress unconfirmed. Keep moving forward on the route to reconnect.";
+
+function checkpoint(
+  c: Course,
+  s: Session,
+  gate: number,
+  time: number,
+  estimated: boolean,
+): Check {
+  const lap = c.loop.distance;
+  return {
+    meters: gate,
+    time,
+    elapsed: elapsed(s, time),
+    lap:
+      lap > 0 &&
+      gate <= c.loopEnd + EPS &&
+      Math.abs(gate - Math.round(gate / lap) * lap) < EPS,
+    km: Math.abs(gate / 1000 - Math.round(gate / 1000)) < 1e-8,
+    estimated,
+  };
+}
+
+// Only interpolate the missing interval after independent evidence of forward
+// travel. The measured course supplies all distances, including the exit leg.
+function recover(
+  s: Session,
+  c: Course,
+  memory: Evidence,
+  anchor: Anchor,
+  fix: Fix,
+) {
+  const first = memory.reconnect;
+  const station = locate(c, fix, first?.station ?? anchor.station, true);
+  const lap = c.loop.distance;
+  const margin = Math.max(3, fix.accuracy + (first?.accuracy ?? 0));
+  const limit =
+    lap && anchor.station < c.loopEnd
+      ? (Math.floor(anchor.station / lap) + 2) * lap
+      : Infinity;
+  if (
+    station === null ||
+    station <= anchor.station ||
+    Math.min(station, c.loopEnd) >= limit ||
+    station - anchor.station >
+      (recoverySpeedLimit * (fix.t - anchor.t)) / 1000 + fix.accuracy
+  ) {
+    memory.reconnect = undefined;
+    return null;
+  }
+  const current = { ...fix, station };
+  if (!first || fix.t - first.t > gapMs) {
+    memory.reconnect = current;
+    return null;
+  }
+  const advance = station - first.station;
+  const chord = length([first.p, fix.p]);
+  if (
+    advance < -margin ||
+    advance > (recoverySpeedLimit * (fix.t - first.t)) / 1000 + margin ||
+    Math.abs(advance - chord) > margin + 2
+  ) {
+    memory.reconnect = undefined;
+    return null;
+  }
+  if (advance <= margin || chord <= margin) return null;
+
+  const end = Math.min(c.target, meters(station));
+  if (end <= confirmed(s)) return null;
+  const hits: Check[] = [];
+  let last = confirmed(s);
+  while (last < end) {
+    const gate = Math.min(nextGate(c, last), end);
+    const from = gate > first.station ? first : anchor;
+    const to = gate > first.station ? current : first;
+    const fraction = Math.min(
+      1,
+      Math.max(0, (gate - from.station) / (to.station - from.station)),
+    );
+    const time = from.t + fraction * (to.t - from.t);
+    hits.push({ ...checkpoint(c, s, gate, time, true), recovered: true });
+    last = gate;
+  }
+  memory.reconnect = undefined;
+  memory.interrupted = false;
+  memory.samples = [first, current];
+  memory.anchor = current;
+  const updated = { ...s, checks: [...s.checks, ...hits] };
+  return end === c.target
+    ? finishRun(updated, hits.at(-1)!.time, true)
+    : updated;
+}
 export function trackFix(
   s: Session,
   c: Course,
@@ -325,6 +453,7 @@ export function trackFix(
 ): { session: Session; message: string } {
   const result = (message: string, session = s) => ({ session, message });
   const lose = () => {
+    memory.reconnect = undefined;
     memory.samples = [];
     return result(hold);
   };
@@ -343,26 +472,53 @@ export function trackFix(
     !Number.isFinite(fix.accuracy) ||
     fix.accuracy < 0 ||
     fix.accuracy > 15
-  )
+  ) {
+    memory.interrupted = true;
     return lose();
+  }
   if (
     gap > gapMs ||
     (memory.samples.length &&
       fix.t - memory.samples[memory.samples.length - 1].t > gapMs)
-  )
+  ) {
     memory.samples = [];
+    memory.reconnect = undefined;
+  }
   const last = confirmed(s),
     previous = memory.samples.at(-1);
+  const check = s.checks.at(-1);
+  const anchor =
+    memory.anchor &&
+    memory.anchor.station + EPS >= last &&
+    memory.anchor.t >= s.since
+      ? memory.anchor
+      : check && check.time >= s.since
+        ? { station: last, t: check.time }
+        : undefined;
+  if (anchor && fix.t <= anchor.t) return lose();
   const station = locate(c, fix, previous?.station ?? last);
+  const near = Math.min(7, Math.max(3, fix.accuracy));
+  if (
+    !previous &&
+    anchor &&
+    (memory.interrupted || fix.t - anchor.t > gapMs) &&
+    (memory.reconnect || station === null || Math.abs(station - last) > near)
+  ) {
+    const recovered = recover(s, c, memory, anchor, fix);
+    return recovered
+      ? result("GPS reconnected · gap estimated", recovered)
+      : result(hold);
+  }
   // Keep the last trustworthy approach briefly through an intersection.
   // A later fix must still pass the time, direction and chord checks.
   if (station === null) return result(hold);
 
   const current = { ...fix, station };
   if (!previous) {
-    if (Math.abs(station - last) > Math.min(7, Math.max(3, fix.accuracy)))
-      return lose();
+    if (Math.abs(station - last) > near) return lose();
+    memory.interrupted = false;
     memory.samples = [current];
+    memory.anchor = { station: Math.max(last, station), t: fix.t };
     return result("Waiting for forward movement");
   }
   const travel = station - previous.station,
@@ -415,19 +571,9 @@ export function trackFix(
               Math.max(0, (gate - pre.station) / (station - pre.station)),
             );
     const time = pre.t + fraction * (fix.t - pre.t);
-    const lap =
-      c.loop.distance > 0 &&
-      gate <= c.loopEnd + EPS &&
-      Math.abs(gate - Math.round(gate / c.loop.distance) * c.loop.distance) <
-        EPS;
-    hits.push({
-      meters: gate,
-      time,
-      elapsed: elapsed(s, time),
-      lap,
-      km: Math.abs(gate / 1000 - Math.round(gate / 1000)) < 1e-8,
-      estimated: fraction > 0.0001 && fraction < 0.9999,
-    });
+    hits.push(
+      checkpoint(c, s, gate, time, fraction > 0.0001 && fraction < 0.9999),
+    );
     if (gate === c.target) break;
     gate = nextGate(c, gate);
   }
@@ -441,6 +587,11 @@ export function trackFix(
     memory.samples = [];
     return result(hold, updated);
   }
+  if (
+    station >= confirmed(updated) &&
+    station < nextGate(c, confirmed(updated))
+  )
+    memory.anchor = current;
   return result("Confirming checkpoints", updated);
 }
 
