@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -111,6 +112,11 @@ function Contours() {
     </svg>
   );
 }
+// Keep the workspace mounted across mode changes so draft edits and undo survive.
+function navigate(path: string) {
+  if (location.pathname !== path) window.history.pushState(null, "", path);
+}
+
 export default function Page() {
   const [r, setRoute] = useState<Route | null>(null),
     [saved, setSaved] = useState<Route[]>([]),
@@ -118,7 +124,6 @@ export default function Page() {
     [unit, setUnit] = useState<"km" | "mi">("km"),
     [history, setHistory] = useState<Route[]>([]),
     [fit, setFit] = useState(0),
-    [library, setLibrary] = useState(false),
     [expanded, setExpanded] = useState(false),
     [modal, setModal] = useState<Modal | null>(null),
     [sharing, setSharing] = useState<{
@@ -128,9 +133,22 @@ export default function Page() {
     [name, setName] = useState(""),
     [toast, setToast] = useState(""),
     [persistError, setPersistError] = useState(false);
-  const [screen, setScreen] = useState<"launch" | "plan" | "run" | "draw">(
-    "launch",
-  );
+  const pathname = usePathname();
+  const library = pathname.endsWith("/saved");
+  const screen =
+    pathname === "/"
+      ? "launch"
+      : pathname === "/run"
+        ? "run"
+        : pathname.startsWith("/run/draw")
+          ? "draw"
+          : "plan";
+  function setLibrary(show: boolean) {
+    if (show !== library) {
+      const base = screen === "draw" ? "/run/draw" : "/plan";
+      navigate(show ? base + "/saved" : base);
+    }
+  }
   const [runRoute, setRunRoute] = useState("");
   const { book, update, issue } = useRunBook();
   const dialog = useRef<HTMLDialogElement>(null),
@@ -198,7 +216,7 @@ export default function Page() {
         const route = await readShare(location.hash);
         if (version === generation) {
           if (short) setToast("");
-          setScreen("plan");
+          window.history.replaceState(null, "", "/plan" + location.hash);
           setSharing(null);
           setModal({ type: "receive", route });
         }
@@ -221,7 +239,7 @@ export default function Page() {
   function dismiss() {
     if (modal?.type === "receive")
       window.history.replaceState(
-        window.history.state,
+        null,
         "",
         location.pathname + location.search,
       );
@@ -363,7 +381,7 @@ export default function Page() {
         setDirty(false);
         if (screen === "draw") {
           setRunRoute(next.id);
-          setScreen("run");
+          navigate("/run");
         } else notice("Route saved on this device.");
       } else if (modal.route) {
         setSaved((s) => s.map((v) => (v.id === next.id ? next : v)));
@@ -442,18 +460,13 @@ export default function Page() {
             </div>
             <p>Know how far before you start.</p>
             <div className="launch-options">
-              <button
-                onClick={() => {
-                  setScreen("plan");
-                  setLibrary(false);
-                }}
-              >
+              <button onClick={() => navigate("/plan")}>
                 <RouteIcon />
                 <strong>Plan Mode</strong>
                 <span>Draw and save a route.</span>
                 <ChevronRight />
               </button>
-              <button onClick={() => setScreen("run")}>
+              <button onClick={() => navigate("/run")}>
                 <Footprints />
                 <strong>Run Mode</strong>
                 <span>
@@ -466,6 +479,8 @@ export default function Page() {
             </div>
           </div>
         </section>
+      ) : screen === "run" && !r ? (
+        <p role="status">Loading run…</p>
       ) : screen === "run" ? (
         <RunMode
           saved={saved}
@@ -479,10 +494,10 @@ export default function Page() {
           draw={() =>
             guarded(() => {
               open(empty());
-              setScreen("draw");
+              navigate("/run/draw");
             })
           }
-          home={() => setScreen("launch")}
+          home={() => navigate("/")}
           unit={unit}
           book={book}
           update={update}
@@ -493,11 +508,10 @@ export default function Page() {
           <header className="header">
             <a
               className="brand"
-              href="#"
+              href="/"
               onClick={(e) => {
                 e.preventDefault();
-                setLibrary(false);
-                setScreen("launch");
+                navigate("/");
               }}
               aria-label="Stadion mode selection"
             >
@@ -527,7 +541,7 @@ export default function Page() {
             </nav>
             <button
               className="mode-back"
-              onClick={() => setScreen(screen === "draw" ? "run" : "launch")}
+              onClick={() => navigate(screen === "draw" ? "/run" : "/")}
             >
               {screen === "draw" ? "Run setup" : "Modes"}
             </button>

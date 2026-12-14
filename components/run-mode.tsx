@@ -268,6 +268,33 @@ function LapSettings({
     </details>
   );
 }
+const setupKey = "stadion.run-setup.v1";
+type Setup = {
+  routeId: string;
+  kind: Goal["kind"];
+  amount: string;
+  reverse: boolean;
+  unit: Props["unit"];
+};
+
+// The workspace is loaded before RunMode mounts. Keep local route IDs and
+// goals out of shared links, and let different tabs plan independently.
+function readSetup(): Setup | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(setupKey) ?? "null");
+    if (
+      typeof value?.routeId === "string" &&
+      ["planned", "laps", "distance"].includes(value.kind) &&
+      typeof value.amount === "string" &&
+      typeof value.reverse === "boolean"
+    )
+      return value;
+  } catch {
+    // Private browsing may block storage.
+  }
+  return null;
+}
+
 export default function RunMode({
   saved,
   selected,
@@ -295,10 +322,29 @@ export default function RunMode({
       ),
     [saved],
   );
-  const route = available.find((r) => r.id === selected) ?? available[0];
-  const [kind, setKind] = useState<Goal["kind"]>("planned"),
-    [amount, setAmount] = useState(""),
-    [reverse, setReverse] = useState(false);
+  const [initial] = useState(readSetup);
+  const route =
+    available.find((r) => r.id === (selected || initial?.routeId)) ??
+    available[0];
+  const restored =
+    initial &&
+    initial.routeId === route?.id &&
+    (initial.kind !== "laps" || route.closed) &&
+    (initial.kind !== "distance" || initial.unit === unit)
+      ? initial
+      : null;
+  const [kind, setKind] = useState<Goal["kind"]>(restored?.kind ?? "planned"),
+    [amount, setAmount] = useState(restored?.amount ?? ""),
+    [reverse, setReverse] = useState(restored?.reverse ?? false);
+  useEffect(() => {
+    if (!route) return;
+    try {
+      const setup: Setup = { routeId: route.id, kind, amount, reverse, unit };
+      sessionStorage.setItem(setupKey, JSON.stringify(setup));
+    } catch {
+      // Keep the form usable without persistence.
+    }
+  }, [route, kind, amount, reverse, unit]);
   const [now, setNow] = useState(Date.now),
     [message, setMessage] = useState(""),
     [retry, setRetry] = useState(0),
